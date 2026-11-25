@@ -2,7 +2,7 @@
 
 Audience: a Claude agent executing this box by box. Humans read `docs/report/focusdesk_plan.pdf`. All paths below are relative to the repo root.
 Status: skeleton created (S2, 2026-11-25). Do not start build steps (H1 onward) until the operator says go.
-Repo: github.com/Phoovich/IOT (private), branch `main`.
+Repo: github.com/Phoovich/IOT (private), branch `main`. Each open step below links its GitHub issue; team split in pinned issue #36. Close the issue when the step's check passes.
 Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 ## 0. Rules (read first)
@@ -201,7 +201,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase S — setup (day 1)
 
-- [ ] S1 Inventory confirm `[HUMAN]`
+- [ ] S1 Inventory confirm `[HUMAN]` — issue #1
   - deps: none · files: none (ticking the xlsx is optional)
   - do: operator confirms in chat that every non-yellow xlsx part is physically in hand, or names the missing ones
   - check: operator's confirmation recorded here with the date. Any missing part → add to §3 with a fallback before continuing.
@@ -213,7 +213,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - state: iPhone hotspot SSID `Phoovich` (172.20.10.0/28). Pi 5 = `cedt-pi`, host `pi-6733205721`, 172.20.10.2. Laptop = 172.20.10.4 (broker). DHCP can change these: recheck with `ipconfig getifaddr en0` and `ssh cedt-pi hostname -I` at the start of each session.
   - ESP32 needs 2.4 GHz: iPhone Settings → Personal Hotspot → Maximize Compatibility is ON (operator, 2026-11-25).
   - evidence: `ping -c 5 172.20.10.2` 0% loss; `ssh cedt-pi uname -m` → `aarch64`; `vcgencmd get_throttled` → `0x0`; no camera attached yet (H8)
-- [ ] S4 Buy §3 items `NEEDS-PURCHASE` `[HUMAN]`
+- [ ] S4 Buy §3 items `NEEDS-PURCHASE` `[HUMAN]` — issue #2
   - check: items in hand or fallback chosen per item, recorded in this file under §3
 
 ### Phase H — hardware (days 1–2)
@@ -226,33 +226,33 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - evidence: `idle: SDA(GPIO21)=1 SCL(GPIO47)=1`; `scan: 0x68 (29 ms)` in 18/18 scans via native USB (`tools/serial_capture.py`)
   - lessons: board 5V pin is dead when powered from the native USB port, so GY-521 VCC goes to 3V3 (LED on). Open the port with DTR/RTS low or the chip stays in reset.
   - open: confirm the run used the ≤0.8 m 4-core cable; if it used short jumpers, rerun the scanner once the chair cable is fitted (H2)
-- [ ] H2 Chair tilt + fidget (chair pod)
+- [ ] H2 Chair tilt + fidget (chair pod) — issue #3
   - deps: H1 · files: `firmware/src/node/main.cpp`, `firmware/src/node/mpu.h`
   - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = RMS over 1 s of (|a| − 1 g); mount on chair back with clip
   - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 10 min → `chair_tilt_deg` drifts ≤1°; sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
-- [ ] H3 KY-018
+- [ ] H3 KY-018 — issue #4
   - deps: S2 · files: `firmware/src/node/main.cpp`
   - check: covered vs desk-lamp `ldr_raw` differ by >1000 counts; choose `LIGHT_OK_MIN` and write it to `firmware/src/node/config.h`
-- [ ] H4 KY-003 Hall dock
+- [ ] H4 KY-003 Hall dock — issue #5
   - deps: S2, H9 (or fallback cardboard dock) · files: `firmware/src/node/main.cpp`
   - do: magnet taped to phone case back; sensor under dock surface
   - check: 20 dock/lift cycles → serial shows exactly 20 `docked=1` and 20 `docked=0` transitions, no chatter (debounce 300 ms)
-- [ ] H5 KY-019 + fan rail `NEEDS-PURCHASE`(fan)
+- [ ] H5 KY-019 + fan rail `NEEDS-PURCHASE`(fan) — issue #6
   - deps: S2 · files: `firmware/src/node/main.cpp`
   - do: module VCC+GND from FAN-RAIL, GND tied to ESP32 GND, S←GPIO5, fan + through COM–NO
   - check: GPIO5 HIGH → fan spins and COM–NO continuity; LOW → stops; 50 toggles at 1 Hz → ESP32 never resets (no boot banner in serial)
   - FALLBACK: USB gadget or no load; pass = relay click + module LED on HIGH, off on LOW, 50 toggles no reset
-- [ ] H6 HC-SR04 + divider `[HUMAN]` `NO-SLACK` (rubric #1, #4)
+- [ ] H6 HC-SR04 + divider `[HUMAN]` `NO-SLACK` (rubric #1, #4) — issue #7
   - deps: S3 · files: `gateway/sensors.py`
   - do: before wiring to BCM24, feed the divider top from the RPi 5 V pin instead of Echo and measure the divider node with a multimeter (expect 3.21 V)
   - check: multimeter ≤3.3 V; targets at 30/60/100 cm read within ±3 cm (median of 5); 1000 reads with no target → every call returns `None` in ≤35 ms, loop never hangs
-- [ ] H7 KY-001 temperature `NO-SLACK` (rubric #1, #4)
+- [ ] H7 KY-001 temperature `NO-SLACK` (rubric #1, #4) — issue #8
   - deps: S3 · files: `/boot/firmware/config.txt` (`dtoverlay=w1-gpio-pi5,gpiopin=4`, then reboot), `gateway/sensors.py`
   - check: `ls /sys/bus/w1/devices/28-*` exists; reading within ±1 °C of a reference thermometer; 3 s poll thread does not change camera FPS by >1
-- [ ] H8 Camera
+- [ ] H8 Camera — issue #9
   - deps: S3 · files: `gateway/vision.py`
   - check: OpenCV grabs 640×480 frames at ≥25 fps raw for 10 s (no inference)
-- [ ] H9 Desk structure `NEEDS-PURCHASE`(A3 foam) `[HUMAN]`
+- [ ] H9 Desk structure `NEEDS-PURCHASE`(A3 foam) `[HUMAN]` — issue #10
   - deps: none · files: none
   - do: base, 28 cm stand with camera +15° and HC-SR04 on top, phone dock over KY-003, chair cable route
   - check: seated user with laptop open in front → `dist_cm` <90; empty chair → >90 (with H6); face fully in frame from the seat
@@ -260,109 +260,109 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase C — CV/AI on RPi (days 2–4)
 
-- [ ] C1 MediaPipe EAR
+- [ ] C1 MediaPipe EAR — issue #11
   - deps: H8 · files: `gateway/vision.py`
   - check: ≥12 fps with YOLO off over 60 s; for one user, mean EAR open − mean EAR closed ≥ 0.08
-- [ ] C2 Head pitch + calibration + PERCLOS
+- [ ] C2 Head pitch + calibration + PERCLOS — issue #12
   - deps: C1 · files: `gateway/vision.py`
   - do: solvePnP 6 landmarks; 5 s calibration → `EAR_open`, `pitch_neutral`; thresholds 0.75× (<15°), 0.55× (15–32°), `HEAD_DROP_DROWSY` (>35° for 3 s + low EAR); PERCLOS window 15 s (demo 3 s)
   - check: on 3 recorded clips (eyes closed / reading down / looking straight) → `drowsy_int` = 1 / 0 / 0
-- [ ] C3 Hall-gated YOLOv8n
+- [ ] C3 Hall-gated YOLOv8n — issue #13
   - deps: C1, H4 (stub the gate with a keyboard toggle until M3) · files: `gateway/vision.py`
   - do: export `yolov8n` to NCNN imgsz=320 on laptop, copy to RPi; class 67; run only while `phone_docked_int==0`
   - check: phone in hand → conf>0.60 in ≥8/10 frames; fps logged both states (feeds E4)
-- [ ] C4 Privacy crop + face blur
+- [ ] C4 Privacy crop + face blur — issue #14
   - deps: C2, C3 · files: `gateway/vision.py`
   - check: 20 saved crops → MediaPipe face detection finds 0 faces in 20/20
-- [ ] C5 Gemini verify + coach
+- [ ] C5 Gemini verify + coach — issue #15
   - deps: S2 (API key in `.env`) · files: `server/backend/app/gemini.py`
   - do: `gemini-2.5-flash`, JSON schema `{using_phone:bool, object_seen:str}`; coach prompt from session stats JSON (drowsy count, slouch %, mean `motion_rms`, mean temp); 5 s timeout
   - check: 10 sample crops → 10/10 parse against schema, p95 latency <5 s; coach fixture → non-empty Thai `coaching_summary`
 
 ### Phase M — MQTT, server, DB (days 3–4)
 
-- [ ] M1 Compose stack
+- [ ] M1 Compose stack — issue #16
   - deps: S2 · files: `server/docker-compose.yml`, `server/mosquitto/mosquitto.conf`
   - do: `cd server && docker compose --env-file ../.env up -d` (compose reads `${...}` from `../.env`)
   - check: `docker compose ps` all `running`; `mosquitto_pub -t t -m x` seen by `mosquitto_sub -t t`; `curl :8086/health` → `"status":"pass"`
-- [ ] M2 ESP32 MQTT
+- [ ] M2 ESP32 MQTT — issue #17
   - deps: M1, H2, H3, H4, H5 · files: `firmware/src/node/main.cpp`, `firmware/lib/fan_guard/*`, `firmware/test/test_fan_guard/test_main.cpp`
   - do: publish topics 1, 2, 6 (LWT); subscribe 3, 7, C1; implement local guard §1.4 in `lib/fan_guard` as a pure function of (cmd, cmd_age, seated, seated_age, gw_online, mqtt_connected)
   - unit check: `pio test -e native` passes cases: all good → HIGH; cmd 16 s old → LOW; seated 0 → LOW; gw offline → LOW; MQTT down → LOW
   - live check: `tools/mqtt_rate.py desk/node/posture_light 60` → 1.0±0.2 Hz; unplug ESP32 → `desk/node/status`=`offline` within 25 s
-- [ ] M3 RPi MQTT + service
+- [ ] M3 RPi MQTT + service — issue #18
   - deps: M1, H6, H7, C3 · files: `gateway/mqtt_io.py`, `gateway/main.py`, `gateway/systemd/focusdesk.service`
   - check: topic 3 at 0.5±0.1 Hz; lift phone → `yolo_active_int`=1 within 1 s of `desk/node/dock` change; reboot RPi → service back and publishing within 90 s
-- [ ] M4 Ingest → InfluxDB
+- [ ] M4 Ingest → InfluxDB — issue #19
   - deps: M2, M3 · files: `server/backend/app/mqtt_ingest.py`, `influx_io.py`
   - check: after 5 min live, the md Flux query (with `posture_light.pitch_deg` → `chair_tilt_deg` and `slouch_int` read from `posture_state`) returns rows for every field in §1.5; influx logs contain no `field type conflict`
-- [ ] M5 Fusion + fan cmd
+- [ ] M5 Fusion + fan cmd — issue #20
   - deps: M4 · files: `server/backend/app/fusion.py`, `tests/test_fusion.py`
   - unit check: `pytest server/backend/tests/test_fusion.py` covers AWAY, STALE, DROWSY+light, DROWSY+dark (OFF), HEAT seated, HEAT away (OFF) → all pass
   - slouch unit check: `pytest server/backend/tests/test_slouch.py` covers dist −15 cm + head +12° held 60 s → 1; same held 59 s → 0; dist −15 cm + head +2° (leaning in, head up) → 0; dist −5 cm + head +12° → 0; break 3 s → resets
   - slouch live check `[HUMAN]` (demo hold 5 s): calibrate upright, hunch forward → `posture_state.slouch_int`=1 within 6 s; sit up → 0 within 4 s; tune `SLOUCH_DIST_CM` here and record the value
   - live check `[HUMAN]`: stand up → fan OFF ≤2 s; `docker compose stop backend` → fan OFF ≤15 s; unplug RPi → fan OFF ≤25 s
-- [ ] M6 SQLite state
+- [ ] M6 SQLite state — issue #21
   - deps: M5 · files: `server/backend/app/state.py`
   - check: calibrate, `docker compose restart backend`, `GET /api/state` returns same `session_id`, `ear_baseline`, `pitch_neutral`, `dist_baseline_cm`
-- [ ] M7 REST + WebSocket
+- [ ] M7 REST + WebSocket — issue #22
   - deps: M5, C4, C5 · files: `server/backend/app/api.py`, `main.py`; `gateway/vision.py` (POST frames every 1.5 s)
   - check: `curl -o f.jpg /api/latest-frame.jpg` → valid JPEG <3 s old; `POST /api/verify-phone` with crop → `desk/ai/verify` published; WS client on `/ws/live` gets ≥1 msg/s for 30 s; `/api/history?window=1h|24h|7d` → 200 each
 
 ### Phase D — dashboard (days 4–5)
 
-- [ ] D1 Real-time row
+- [ ] D1 Real-time row — issue #23
   - deps: M7 · files: `server/web/index.html`, `app.js`
   - check (browser-driven, screenshot): live frame refreshes; cards POD_ONLINE/DESK_ONLINE, EAR/PERCLOS, slouch + `dist_delta_cm`, chair tilt + fidget, temp, light, fan, dock update ≤2 s after a physical change
-- [ ] D2 Historical row
+- [ ] D2 Historical row — issue #24
   - deps: M7 · files: `app.js`, `tools/seed_influx.py`
   - do: seed 7 days synthetic data under `session_id=seed`
   - check: 1h/24h/7d each render chart A (perclos + temp_c, fan/phone bands) and chart B (`dist_delta_cm` + `head_pitch_deg`, slouch band) with ≥1 point; screenshot each
-- [ ] D3 Controls + coach card
+- [ ] D3 Controls + coach card — issue #25
   - deps: D1, C5 · files: `index.html`, `app.js`, `api.py`
   - check: Calibrate → baseline stored (M6 check); End Session → coach card shows Gemini text ≤10 s
 
 ### Phase E — evaluation (days 4–6, recording starts day 2)
 
-- [ ] E1 CEW static baseline
+- [ ] E1 CEW static baseline — issue #26
   - deps: C1 · files: `eval/cew_eval.py`, `eval/results/cew.json`
   - check: json has n (all CEW images with a detected face), accuracy, precision, recall, F1, confusion matrix at fixed EAR 0.22; images with no face counted separately
-- [ ] E2 160 clips
+- [ ] E2 160 clips — issue #27
   - deps: C2 · files: `eval/labels/clips.csv`, `eval/clips_eval.py`, `eval/results/clips.json`
   - do: 4 members × (20 drowsy + 20 normal), labelled CSV `clip,member,label`
   - check: csv has 160 rows, 80/80 split; json has P/R/F1 per member and overall
-- [ ] E2b reading-down hard negatives (from md; required, operator confirmed 2026-11-25)
+- [ ] E2b reading-down hard negatives (from md; required, operator confirmed 2026-11-25) — issue #28
   - deps: C2 · files: same as E2
   - do: ≥20 clips (~15 s each) of members reading/writing with head down, eyes open, label `reading_down`
   - check: csv has ≥20 `reading_down` rows; json reports false-positive rate while reading down; one clip reused as a 9.2 success case
-- [ ] E3 200 phone frames
+- [ ] E3 200 phone frames — issue #29
   - deps: C3, C5 · files: `eval/labels/phone.csv`, `eval/phone_eval.py`, `eval/results/phone.json`
   - do: include look-alikes (calculator, pencil case, notebook)
   - check: 200 rows; json has accuracy for YOLO-only and YOLO+Gemini, and Gemini call count
-- [ ] E4 FPS benchmark
+- [ ] E4 FPS benchmark — issue #30
   - deps: C3 · files: `eval/fps_bench.py`, `eval/results/fps.csv`
   - check: ≥60 s per state, mean±std for YOLO OFF (docked) vs ON (lifted); run `benchmark-checklist` before reporting (xlsx expects ~15 vs ~6; report measured)
-- [ ] E5 Failure footage
+- [ ] E5 Failure footage — issue #31
   - deps: C2, C3 · files: `eval/failures/`
   - check: 4 clips (glasses glare, dark room, side face >45°, phone under desk) each with the system's logged output
 
 ### Phase P — presentation slides (days 5–7, parallel with V)
 
-- [ ] P1 Slide deck
+- [ ] P1 Slide deck — issue #32
   - deps: D1, D2, E1–E4 (numbers), diagrams in `docs/report/diagrams/` · files: `slides/` (deck source + exported `slides/focusdesk.pdf`)
   - do: one section per rubric 14.1–14.5, content from md "Part 4" edited for §2 changes; plus one slide per Part 1–3 so the video and deck tell the same story; MQTT slide states the purpose of every topic in §1.3 (rubric #10)
   - check: deck has a slide titled for each of 14.1, 14.2, 14.3, 14.4, 14.5; 14.1 names 2–3 SDGs (md: SDG 3.4, 4.4); 14.2 uses `docs/report/diagrams/01_architecture.png`; every number on a slide matches `eval/results/*`; PDF export opens
-- [ ] P2 Submit slides `[HUMAN]`
+- [ ] P2 Submit slides `[HUMAN]` — issue #33
   - deps: P1
   - check: `slides/focusdesk.pdf` uploaded to myCourseVille before 2026-12-02 09:00
 
 ### Phase V — video (days 6–7)
 
-- [ ] V1 Shot list
+- [ ] V1 Shot list — issue #34
   - deps: D3, E1–E4 · files: `video/shotlist.md`
   - do: md §เกณฑ์ 15 timeline, edited for X1–X3 (slouch shot = hunch toward the desk → distance drop + head tilt, no wearable; Hall dock + magnet; relay on ESP32)
   - check: table maps every rubric criterion 1–15 to ≥1 shot; demo-mode labels present (PERCLOS 3 s, slouch 5 s)
-- [ ] V2 Record + edit `[HUMAN]`
+- [ ] V2 Record + edit `[HUMAN]` — issue #35
   - deps: V1
   - check: `ffprobe` duration ≤ 300 s; uploaded to myCourseVille before 2026-12-02 09:00
 
