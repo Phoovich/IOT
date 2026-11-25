@@ -4,7 +4,7 @@ from app.slouch import Baseline, PostureTick, decide_slouch
 
 pytestmark = pytest.mark.skip(reason="decide_slouch lands in M5")
 
-BASE = Baseline(dist_baseline_cm=60.0, pitch_neutral=5.0)
+BASE = Baseline(dist_baseline_cm=60.0, pitch_neutral=5.0, chair_tilt_neutral=92.0)
 
 
 def hold(seconds: float, dist_cm: float, head: float) -> list[PostureTick]:

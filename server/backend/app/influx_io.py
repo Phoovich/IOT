@@ -7,7 +7,7 @@ MEASUREMENTS = {
         "ear": float, "head_pitch_deg": float, "perclos": float, "drowsy_int": int,
         "phone_conf": float, "yolo_active_int": int, "fps": float,
     },
-    "posture_state": {"slouch_int": int, "dist_delta_cm": float},
+    "posture_state": {"slouch_int": int, "dist_delta_cm": float, "chair_lean_deg": float},
     "actuator_events": {"fan_on_int": int, "phone_distraction_int": int},
 }
 

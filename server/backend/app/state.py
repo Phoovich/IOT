@@ -9,6 +9,7 @@ CREATE TABLE IF NOT EXISTS session (
     ear_baseline REAL,
     pitch_neutral REAL,
     dist_baseline_cm REAL,
+    chair_tilt_neutral REAL,
     updated_at TEXT
 );
 """
