@@ -1,0 +1,9 @@
+fastapi
+uvicorn[standard]
+paho-mqtt>=2
+influxdb-client
+google-genai
+pydantic>=2
+python-multipart
+pytest
+httpx

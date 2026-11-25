@@ -1,0 +1,29 @@
+# FocusDesk
+
+Smart study desk for 2110575 IoT Systems and Digital Solutions (2026/1). It detects drowsiness, slouching, and phone use, and switches a fan.
+
+- Build plan (agent checklist): [docs/plan.md](docs/plan.md)
+- Plan report for the team: [docs/report/focusdesk_plan.pdf](docs/report/focusdesk_plan.pdf)
+- Original design: [docs/idea_b_v2_focusdesk.md](docs/idea_b_v2_focusdesk.md)
+- Parts list: [docs/FocusDesk_Parts_List.xlsx](docs/FocusDesk_Parts_List.xlsx)
+
+| folder | runs on | stack |
+|---|---|---|
+| `firmware/` | ESP32 DevKit V1 | PlatformIO, Arduino |
+| `gateway/` | Raspberry Pi 4 | Python 3.11, MediaPipe, YOLOv8n NCNN |
+| `server/` | laptop (Docker) | Mosquitto, FastAPI, InfluxDB v2, SQLite |
+| `server/web/` | browser | HTML, Tailwind, Chart.js |
+| `eval/` | laptop | Python, scikit-learn |
+
+Due 2026-12-02 09:00: slides and video on myCourseVille.
+
+## Quick start
+
+```sh
+cp .env.example .env                        # fill in GEMINI_API_KEY, INFLUX_TOKEN, ...
+cp firmware/src/node/secrets.example.h firmware/src/node/secrets.h
+cd server && docker compose --env-file ../.env up -d
+cd firmware && pio run -e node -t upload && pio device monitor
+cd firmware && pio test -e native           # fan safety guard tests
+cd server/backend && pytest                 # backend tests
+```

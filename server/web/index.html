@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="th">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>FocusDesk</title>
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chartjs-plugin-annotation@3.0.1/dist/chartjs-plugin-annotation.min.js"></script>
+</head>
+<body class="bg-slate-50 text-slate-900">
+  <main class="max-w-6xl mx-auto p-4 space-y-6">
+    <header class="flex items-center justify-between">
+      <h1 class="text-2xl font-bold">FocusDesk</h1>
+      <div class="flex gap-2 text-sm">
+        <span id="pod-status" class="px-2 py-1 rounded bg-slate-200">POD ?</span>
+        <span id="desk-status" class="px-2 py-1 rounded bg-slate-200">DESK ?</span>
+      </div>
+    </header>
+
+    <section id="realtime" class="grid md:grid-cols-3 gap-4">
+      <img id="live-frame" class="md:col-span-2 rounded bg-slate-200 aspect-[4/3] w-full" alt="live camera">
+      <div id="cards" class="space-y-2"></div>
+    </section>
+
+    <section class="flex gap-2">
+      <button id="btn-calibrate" class="px-3 py-2 rounded bg-blue-600 text-white">5s Calibrate</button>
+      <button id="btn-end" class="px-3 py-2 rounded bg-slate-700 text-white">End Session</button>
+    </section>
+
+    <section id="coach" class="rounded bg-white p-4 shadow-sm"></section>
+
+    <section id="history" class="space-y-4">
+      <div class="flex gap-2" id="window-picker"></div>
+      <canvas id="chart-a"></canvas>
+      <canvas id="chart-b"></canvas>
+    </section>
+  </main>
+  <script src="app.js"></script>
+</body>
+</html>

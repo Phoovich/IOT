@@ -1,0 +1,8 @@
+opencv-python-headless
+mediapipe
+ncnn
+numpy
+gpiozero
+lgpio
+paho-mqtt>=2
+httpx

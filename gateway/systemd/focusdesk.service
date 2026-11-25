@@ -1,0 +1,15 @@
+[Unit]
+Description=FocusDesk gateway
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=pi
+WorkingDirectory=/home/pi/IOT/gateway
+EnvironmentFile=/home/pi/IOT/.env
+ExecStart=/home/pi/IOT/gateway/.venv/bin/python main.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
