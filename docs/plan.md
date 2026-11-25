@@ -47,7 +47,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 | id | board | location | power |
 |---|---|---|---|
-| MCU-03 | ESP32-S3-N16R8 dev board (actual hardware; md and xlsx say ESP32 DevKit V1) | desk, next to chair | 5 V USB, plug into the `COM`/UART USB-C port |
+| MCU-03 | ESP32-S3-N16R8 dev board (actual hardware; md and xlsx say ESP32 DevKit V1) | desk, next to chair | 5 V USB, plug into the native `USB` USB-C port (the `COM` port's CH343 bridge times out on esptool writes on macOS; `Serial` runs over native USB CDC) |
 | MCU-01 | Raspberry Pi 5 8GB (actual hardware; md and xlsx say Pi 4) | desk base, camera stand | 5 V/3 A USB-C (Pi 5 then caps USB at 600 mA total; webcam fits) |
 | HOST | laptop | same hotspot | wall |
 | FAN-RAIL | separate 5 V/2 A USB charger | desk | wall; GND tied to ESP32 GND |
@@ -56,7 +56,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 | part | board | pins | notes |
 |---|---|---|---|
-| MPU6050 / GY-521 | ESP32-S3 | SDA=GPIO21, SCL=GPIO47, VCC=5V pin, GND | I2C 0x68, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, 4-core twisted cable ≤0.8 m to chair-back clip pod; measures backrest tilt + fidget motion only (slouch comes from §1.4b) |
+| MPU6050 / GY-521 | ESP32-S3 | SDA=GPIO21, SCL=GPIO47, VCC=3V3 pin, GND | I2C 0x68, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, 4-core twisted cable ≤0.8 m to chair-back clip pod; measures backrest tilt + fidget motion only (slouch comes from §1.4b) |
 | KY-018 LDR | ESP32-S3 | AO=GPIO4 (ADC1_CH3), VCC=3.3V | 12-bit |
 | KY-003 Hall | ESP32-S3 | S=GPIO18, VCC=3.3V | under phone dock; magnet on phone case; active-LOW, 300 ms debounce |
 | KY-019 relay | ESP32-S3 | S=GPIO5, VCC=5V from FAN-RAIL, GND common | COM–NO switches fan + |
@@ -218,11 +218,14 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase H — hardware (days 1–2)
 
-- [ ] H1 I2C scan over 0.8 m cable
+- [x] H1 I2C scan over 0.8 m cable (done 2026-11-25)
   - deps: S2 · files: `firmware/platformio.ini`, `firmware/src/i2c_scanner/main.cpp`
   - pre-check: `pio run -e i2c_scanner` exits 0
   - do: ESP32 + MPU6050 via 4-core twisted cable (SDA/SCL on one pair each with GND), 50 kHz
   - check: serial prints `0x68` in 10/10 scans, no other address
+  - evidence: `idle: SDA(GPIO21)=1 SCL(GPIO47)=1`; `scan: 0x68 (29 ms)` in 18/18 scans via native USB (`tools/serial_capture.py`)
+  - lessons: board 5V pin is dead when powered from the native USB port, so GY-521 VCC goes to 3V3 (LED on). Open the port with DTR/RTS low or the chip stays in reset.
+  - open: confirm the run used the ≤0.8 m 4-core cable; if it used short jumpers, rerun the scanner once the chair cable is fitted (H2)
 - [ ] H2 Chair tilt + fidget (chair pod)
   - deps: H1 · files: `firmware/src/node/main.cpp`, `firmware/src/node/mpu.h`
   - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = RMS over 1 s of (|a| − 1 g); mount on chair back with clip

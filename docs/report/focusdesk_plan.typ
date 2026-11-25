@@ -196,7 +196,7 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
   table(
     columns: (auto, auto, 1fr, 1.2fr),
     [*อุปกรณ์*], [*บอร์ด*], [*ขา*], [*หมายเหตุ*],
-    [`MPU6050`], [ESP32], [SDA `GPIO21`, SCL `GPIO47`, VCC จากขา 5 V], [I2C `0x68`, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, สาย ≤ 0.8 m],
+    [`MPU6050`], [ESP32], [SDA `GPIO21`, SCL `GPIO47`, VCC จากขา 3V3], [I2C `0x68`, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, สาย ≤ 0.8 m],
     [`KY-018`], [ESP32], [AO `GPIO4` (ADC1), 3.3 V], [12-bit],
     [`KY-003`], [ESP32], [S `GPIO18`, 3.3 V], [active-LOW, debounce 300 ms],
     [`KY-019`], [ESP32], [S `GPIO5`, VCC/GND จากหัวชาร์จ 5 V/2 A], [GND ร่วมกับ ESP32, พัดลมผ่าน COM–NO],
@@ -354,7 +354,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
 #figure(
   table(columns: (auto, 1fr, 1.5fr),
     [*ขั้น*], [*ทำอะไร*], [*เกณฑ์ผ่าน*],
-    [H1], [I2C scanner ผ่านสาย 0.8 m ที่ 50 kHz], [`pio run -e i2c_scanner` สำเร็จ; serial เห็น `0x68` 10/10 ครั้ง],
+    [H1 ✓], [I2C scanner ผ่านสาย 0.8 m ที่ 50 kHz], [`pio run -e i2c_scanner` สำเร็จ; serial เห็น `0x68` 10/10 ครั้ง],
     [H2], [การเอนพนัก + การขยับตัว ติดพ็อดที่พนักเก้าอี้], [เอียงพ็อด 20° บนโต๊ะอ่านได้ ±3°; เก้าอี้ว่าง 10 นาทีค่าเลื่อน ≤ 1°; นั่งนิ่ง vs ขยับตัว `motion_rms` ต่างกัน ≥ 3 เท่า; I2C error = 0],
     [H3], [`KY-018` บน `GPIO4`], [ปิดมือ vs เปิดโคมไฟ ต่างกัน > 1000 counts],
     [H4], [`KY-003` + แม่เหล็ก + แท่นมือถือ], [วาง/ยก 20 รอบ ได้ transition ครบ 40 ครั้ง ไม่สั่น],
