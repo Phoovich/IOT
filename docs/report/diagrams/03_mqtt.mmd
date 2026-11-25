@@ -1,0 +1,38 @@
+flowchart LR
+  ESP["ESP32 node"]
+  RPI["RPi 4 gateway"]
+  BE["FastAPI backend"]
+  T1["desk/node/posture_light<br/>1 s"]
+  T2["desk/node/dock<br/>on change, retained"]
+  T3["desk/gw/desk_env<br/>2 s"]
+  T4["desk/vision/state<br/>~1 s"]
+  T5["desk/ai/verify"]
+  T6["desk/node/status<br/>LWT"]
+  T7["desk/gw/status<br/>LWT"]
+  C1["desk/fan/cmd"]
+  C2["desk/vision/light_gate"]
+  ESP --> T1
+  ESP --> T2
+  ESP --> T6
+  RPI --> T3
+  RPI --> T4
+  RPI --> T7
+  BE --> T5
+  BE --> C1
+  BE --> C2
+  T1 --> BE
+  T2 --> RPI
+  T3 --> BE
+  T3 --> ESP
+  T4 --> BE
+  T5 --> RPI
+  T6 --> BE
+  T7 --> ESP
+  C1 --> ESP
+  C2 --> RPI
+  classDef dev fill:#dcfce7,stroke:#166534
+  classDef data fill:#dbeafe,stroke:#1e40af
+  classDef cmd fill:#fde68a,stroke:#92400e
+  class ESP,RPI,BE dev
+  class T1,T2,T3,T4,T5,T6,T7 data
+  class C1,C2 cmd

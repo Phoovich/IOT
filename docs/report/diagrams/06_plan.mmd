@@ -1,0 +1,20 @@
+flowchart LR
+  S["S: Setup<br/>วันที่ 1"]
+  H["H: Hardware<br/>วันที่ 1–2"]
+  C["C: CV/AI<br/>วันที่ 2–4"]
+  M["M: MQTT/Server/DB<br/>วันที่ 3–4"]
+  D["D: Dashboard<br/>วันที่ 4–5"]
+  E["E: Evaluation<br/>วันที่ 2–6"]
+  V["V: Video<br/>วันที่ 6–7"]
+  PS["P: Slides<br/>วันที่ 5–7"]
+  P["S4: ซื้อพัดลม, A3 foam<br/>(มี fallback)"]
+  S --> H --> C --> M --> D --> V
+  H --> M
+  C --> E --> V
+  P -.-> H
+  D --> PS
+  E --> PS
+  classDef ph fill:#dbeafe,stroke:#1e40af
+  classDef buy fill:#fde68a,stroke:#92400e
+  class S,H,C,M,D,E,V,PS ph
+  class P buy

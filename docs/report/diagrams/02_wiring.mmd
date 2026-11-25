@@ -1,0 +1,46 @@
+flowchart LR
+  subgraph E["ESP32 DevKit V1"]
+    E21["GPIO21 SDA"]
+    E22["GPIO22 SCL"]
+    E5["VIN 5V"]
+    E34["GPIO34 ADC1"]
+    E18["GPIO18"]
+    E25["GPIO25"]
+    EG["GND"]
+  end
+  MPU["MPU6050 GY-521<br/>SDA, SCL, VCC, GND<br/>4-core cable ≤0.8m"]
+  LDR["KY-018<br/>AO, 3.3V"]
+  HALL["KY-003<br/>S, 3.3V"]
+  RLY["KY-019<br/>S, VCC, GND"]
+  CHG["5V/2A charger"]
+  FAN["Fan via COM-NO"]
+  E21 --> MPU
+  E22 --> MPU
+  E5 --> MPU
+  E34 --> LDR
+  E18 --> HALL
+  E25 --> RLY
+  CHG -- "5V" --> RLY
+  CHG -- "GND tied" --> EG
+  RLY --> FAN
+  subgraph R["Raspberry Pi 4"]
+    R5["pin 2: 5V"]
+    R23["BCM23"]
+    R24["BCM24"]
+    R4["BCM4 1-Wire"]
+    RU["USB"]
+  end
+  US["HC-SR04<br/>VCC, Trig, Echo"]
+  DIV["Echo divider<br/>1 kΩ series, 1.8 kΩ to GND<br/>= 3.21 V"]
+  DS["KY-001 DS18B20<br/>DQ, 3.3V"]
+  CAM["USB webcam"]
+  R5 --> US
+  R23 -- "Trig" --> US
+  US -- "Echo 5V" --> DIV
+  DIV --> R24
+  R4 --> DS
+  RU --> CAM
+  classDef pin fill:#dbeafe,stroke:#1e40af
+  classDef buy fill:#fde68a,stroke:#92400e
+  class E21,E22,E5,E34,E18,E25,EG,R5,R23,R24,R4,RU pin
+  class FAN buy

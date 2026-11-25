@@ -1,0 +1,22 @@
+flowchart TD
+  A["ยกมือถือออกจากแท่น<br/>KY-003 Hall: docked 1 → 0"]
+  B["ESP32 publish<br/>desk/node/dock (retained)"]
+  C["RPi เปิด YOLOv8n NCNN<br/>imgsz 320, class 67"]
+  D{"phone_conf"}
+  E["ยืนยันใช้มือถือทันที"]
+  F["ครอป bbox +15%<br/>เบลอใบหน้าจาก MediaPipe"]
+  G["POST /api/verify-phone"]
+  H["Gemini 2.5 Flash<br/>JSON, timeout 5 s"]
+  I["publish desk/ai/verify"]
+  J["PHONE_PAUSED<br/>เขียน actuator_events ลง InfluxDB"]
+  K["ไม่นับเป็นมือถือ"]
+  A --> B --> C --> D
+  D -- "> 0.60" --> E --> J
+  D -- "0.30 – 0.60" --> F --> G --> H --> I
+  I -- "using_phone 1" --> J
+  I -- "using_phone 0" --> K
+  D -- "< 0.30" --> K
+  classDef s fill:#dbeafe,stroke:#1e40af
+  classDef p fill:#fde68a,stroke:#92400e
+  class A,B,C,E,G,I,J,K s
+  class F,H p

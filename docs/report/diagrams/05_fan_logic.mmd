@@ -1,0 +1,29 @@
+flowchart TD
+  S["ข้อมูลล่าสุด<br/>desk_env, vision, posture_light"]
+  A{"seated_int = 1 ?"}
+  B{"ข้อมูลใหม่กว่า 15 s<br/>และไม่มี LWT offline ?"}
+  C{"drowsy และ light_ok ?"}
+  D{"temp_c > 30 ?"}
+  OFF1["OFF: AWAY"]
+  OFF2["OFF: STALE"]
+  ON1["ON: DROWSY<br/>ค้างอย่างน้อย 60 s"]
+  ON2["ON: HEAT"]
+  OFF3["OFF"]
+  G["ESP32 local guard<br/>cmd อายุ < 15 s และ seated = 1<br/>และ gw online, MQTT connected<br/>ไม่ครบ: relay LOW"]
+  S --> A
+  A -- "ไม่" --> OFF1
+  A -- "ใช่" --> B
+  B -- "ไม่" --> OFF2
+  B -- "ใช่" --> C
+  C -- "ใช่" --> ON1
+  C -- "ไม่" --> D
+  D -- "ใช่" --> ON2
+  D -- "ไม่" --> OFF3
+  ON1 --> G
+  ON2 --> G
+  classDef on fill:#dcfce7,stroke:#166534
+  classDef off fill:#fde68a,stroke:#92400e
+  classDef g fill:#dbeafe,stroke:#1e40af
+  class ON1,ON2 on
+  class OFF1,OFF2,OFF3 off
+  class G g

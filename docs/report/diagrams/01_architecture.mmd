@@ -1,0 +1,39 @@
+flowchart LR
+  subgraph NODE["MCU-03 ESP32 (โต๊ะ/เก้าอี้, USB 5V)"]
+    MPU["MPU6050 chair-back pod<br/>tilt + fidget<br/>I2C 0x68, 0.8 m"]
+    LDR["KY-018 LDR<br/>GPIO34 ADC1"]
+    HALL["KY-003 Hall<br/>phone dock + magnet"]
+    RLY["KY-019 Relay<br/>GPIO25"]
+  end
+  FAN["5V USB Fan<br/>(needs purchase)"]
+  RAIL["5V/2A charger<br/>common GND"]
+  subgraph GW["MCU-01 Raspberry Pi 4"]
+    CAM["CAM-01 webcam<br/>+15°, 28 cm stand"]
+    US["HC-SR04: seated +<br/>slouch distance"]
+    TMP["KY-001 DS18B20<br/>BCM4 1-Wire"]
+    CV["MediaPipe EAR + Head Pitch<br/>Hall-gated YOLOv8n"]
+  end
+  subgraph HOST["Laptop: Docker"]
+    BRK["Mosquitto :1883"]
+    BE["FastAPI backend<br/>fusion + SQLite"]
+    DB["InfluxDB v2 :8086"]
+    UI["Web dashboard"]
+  end
+  GEM["Gemini 2.5 Flash"]
+  RLY --> FAN
+  RAIL --> RLY
+  CAM --> CV
+  NODE -- "MQTT" --> BRK
+  GW -- "MQTT" --> BRK
+  CV -- "HTTP frames" --> BE
+  BRK --> BE
+  BE --> DB
+  BE --> UI
+  BE -- "cropped, face blurred" --> GEM
+  classDef node fill:#dbeafe,stroke:#1e40af
+  classDef buy fill:#fde68a,stroke:#92400e
+  classDef host fill:#dcfce7,stroke:#166534
+  class MPU,LDR,HALL,RLY,CAM,US,CV node
+  class FAN buy
+  class TMP node
+  class BRK,BE,DB,UI,GEM host
