@@ -160,7 +160,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | backend | Python 3.12, `fastapi`, `uvicorn[standard]`, `paho-mqtt>=2` (loop in a thread), `influxdb-client`, `google-genai` (Gemini SDK), `pydantic` v2 to parse every MQTT payload at the boundary, stdlib `sqlite3` | pydantic models are the only place payload shape is checked |
 | backend tests | `pytest` on `fusion.decide_fan` | pure function, table-driven |
 | dashboard | static `index.html` served by FastAPI `StaticFiles`; Tailwind CDN, `chart.js@4`, `chartjs-plugin-annotation` (fan/phone/slouch bands), native `WebSocket` | no build step, nothing to install |
-| AI | Gemini `gemini-2.5-flash` with `response_schema`; confirm the model id is still served in Google AI Studio on day 1 | md choice |
+| AI | Gemini `gemini-3.6-flash` (env `GEMINI_MODEL`) with `response_schema`, thinking level LOW, 5 s timeout | md chose `gemini-2.5-flash`; on 2026-11-25 (C5) the API returned 404 "no longer available to new users" for it, and `gemini-3.8-flash`/`3.7-flash` returned 503 overloaded; `3.6-flash` answered in 0.9–2.4 s |
 | laptop tooling | `uv` for eval scripts (`uv run --with mediapipe,opencv-python,pandas,scikit-learn`), MQTT Explorer, Docker Desktop | |
 | eval | `pandas`, `scikit-learn` metrics (`precision_recall_fscore_support`, `confusion_matrix`) | |
 | video | OBS Studio (screen + webcam), any editor; `ffprobe` for the duration check | |
@@ -274,10 +274,13 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] C4 Privacy crop + face blur — issue #14
   - deps: C2, C3 · files: `gateway/vision.py`
   - check: 20 saved crops → MediaPipe face detection finds 0 faces in 20/20
-- [ ] C5 Gemini verify + coach — issue #15
+- [x] C5 Gemini verify + coach — issue #15 (done 2026-11-25)
   - deps: S2 (API key in `.env`) · files: `server/backend/app/gemini.py`
   - do: `gemini-2.5-flash`, JSON schema `{using_phone:bool, object_seen:str}`; coach prompt from session stats JSON (drowsy count, slouch %, mean `motion_rms`, mean temp); 5 s timeout
   - check: 10 sample crops → 10/10 parse against schema, p95 latency <5 s; coach fixture → non-empty Thai `coaching_summary`
+  - evidence: `server/backend/scripts/gemini_check.py` live on `gemini-3.6-flash` (model swap, see §1.7): 10/10 synthetic crops (`tests/fixtures/crops/`, 5 phones + calculator, eraser, notebook, pencil case, ruler) parse as `desk/ai/verify` payloads, all 10 verdicts correct, latency min 1134 / p95 3186 ms; coach fixture `tests/fixtures/coach_session.json` → Thai `coaching_summary` in 1680 ms; offline `pytest tests/test_gemini.py` 11 passed (fake client)
+  - API: `gemini.ai_verify(jpeg) -> AiVerify` (payload #5), `gemini.verify_phone(jpeg) -> PhoneVerdict`, `gemini.coach(stats) -> CoachSummary`; errors (no key, timeout, 429, bad JSON) raise, caller picks the fallback
+  - note for M7: free-tier key = 5 requests/min per model; throttle `/api/verify-phone` (≥12 s between calls) or the YOLO 0.30–0.60 band will hit 429
 
 ### Phase M — MQTT, server, DB (days 3–4)
 
