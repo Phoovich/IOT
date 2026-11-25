@@ -1,0 +1,828 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<style>body{margin:0;font-family:system-ui,sans-serif}[hidden]{display:none!important}img{max-width:100%}</style>
+<title>FocusDesk System Map</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@500&display=swap">
+<style>
+/* Layout: sticky part tabs on top; each view = diagram panel + "try it" panel + facts cards */
+:root {
+  --bg: #f5f7f9; --panel: #ffffff; --panel-2: #eef2f6; --fg: #17202a; --muted: #5b6773; --line: #d9e0e6;
+  --accent: #0f7bd8; --accent-soft: rgba(15,123,216,.12);
+  --w-pwr: #d62828; --w-33: #d6336c; --w-gnd: #1d1d1f; --w-sig: #e08a00; --w-sig2: #1f9d8a;
+  --metal: #b8c0c8; --plastic: #e9edf1; --plastic-edge: #8a96a3;
+  --led-off: #3b4a5a; --led-on: #ff3b30; --ok: #1f9d55; --warn: #c27c00; --bad: #d62828;
+  --font-display: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0f1418; --panel: #172027; --panel-2: #1d2830; --fg: #e8eef3; --muted: #9aa8b4; --line: #2a3640;
+    --accent: #4da3ff; --accent-soft: rgba(77,163,255,.16);
+    --w-pwr: #ff5a5a; --w-33: #ff6fa5; --w-gnd: #b9c2cb; --w-sig: #ffb020; --w-sig2: #3fd1bb;
+    --metal: #7d8893; --plastic: #26323c; --plastic-edge: #6b7a88;
+    --led-off: #3b4a5a; --led-on: #ff5a4f; --ok: #3fcf7f; --warn: #ffb020; --bad: #ff5a5a;
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #0f1418; --panel: #172027; --panel-2: #1d2830; --fg: #e8eef3; --muted: #9aa8b4; --line: #2a3640;
+  --accent: #4da3ff; --accent-soft: rgba(77,163,255,.16);
+  --w-pwr: #ff5a5a; --w-33: #ff6fa5; --w-gnd: #b9c2cb; --w-sig: #ffb020; --w-sig2: #3fd1bb;
+  --metal: #7d8893; --plastic: #26323c; --plastic-edge: #6b7a88;
+  --led-off: #3b4a5a; --led-on: #ff5a4f; --ok: #3fcf7f; --warn: #ffb020; --bad: #ff5a5a;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+body { background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 16px; line-height: 1.55; }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
+.gutter { padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); }
+.inner { max-width: 1100px; margin: 0 auto; }
+header.top { padding-block: 24px 8px; }
+h1 { font-family: var(--font-display); font-size: clamp(1.7rem, 4vw, 2.3rem); margin: 0; text-wrap: balance; }
+h2 { font-family: var(--font-display); font-size: 1.45rem; margin: 0; text-wrap: balance; }
+h3 { font-family: var(--font-display); font-size: 1.05rem; margin: 0 0 8px; }
+.lede { color: var(--muted); margin: 6px 0 0; max-width: 66ch; }
+nav.tabs { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 5; background: var(--panel); border-bottom: 1px solid var(--line); }
+nav.tabs .inner { display: flex; gap: 6px; overflow-x: auto; padding-block: 10px; scrollbar-width: thin; }
+nav.tabs a { flex: none; text-decoration: none; color: var(--fg); font-weight: 500; font-size: 14px; padding: 7px 14px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; }
+nav.tabs a small { color: var(--muted); font-weight: 400; margin-left: 4px; }
+nav.tabs a[aria-current="page"] { background: var(--accent); border-color: var(--accent); color: #fff; }
+nav.tabs a[aria-current="page"] small { color: rgba(255,255,255,.8); }
+nav.tabs a:focus-visible, .chip-link:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--w-sig); outline-offset: 2px; }
+main { padding-block: 24px 56px; }
+.view { display: grid; gap: 20px; }
+.view-head { display: grid; gap: 6px; }
+.eyebrow { font: 600 12px var(--font-body); letter-spacing: .08em; text-transform: uppercase; color: var(--accent); }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 16px; min-width: 0; }
+.scroll { overflow-x: auto; }
+svg { display: block; }
+svg text { font-family: var(--font-body); fill: var(--fg); font-size: 14px; }
+svg .small { font-size: 12.5px; fill: var(--muted); }
+svg .mono { font-family: var(--font-mono); font-size: 12px; }
+svg .ink { fill: #ffffff; }
+svg .ink-dim { fill: #c9d4de; }
+.wire { fill: none; stroke-width: 5; stroke-linecap: round; stroke-linejoin: round; }
+.split { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 20px; align-items: start; }
+@media (max-width: 860px) { .split { grid-template-columns: 1fr; } }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 16px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; min-width: 0; }
+.card p { margin: 0; }
+.card ul, .card ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+code, .code { font-family: var(--font-mono); font-size: .86em; background: var(--panel-2); padding: 1px 5px; border-radius: 4px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 16px; font-size: 13.5px; color: var(--muted); margin-top: 10px; }
+.legend span { display: inline-flex; align-items: center; gap: 8px; }
+.legend i { width: 24px; height: 5px; border-radius: 3px; display: inline-block; }
+.pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.pill { font: 600 12px var(--font-body); padding: 3px 10px; border-radius: 999px; border: 1px solid var(--line); color: var(--muted); }
+.pill.rubric { color: var(--accent); border-color: var(--accent); }
+.pill.noslack { color: var(--bad); border-color: var(--bad); }
+.steps { list-style: none; padding: 0 !important; }
+.steps li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
+.steps .id { font: 600 12px var(--font-mono); padding: 2px 7px; border-radius: 6px; background: var(--panel-2); color: var(--fg); }
+.steps .todo { color: var(--muted); font-size: 13px; display: block; }
+.warn-box { border-left: 4px solid var(--warn); background: var(--panel-2); padding: 10px 14px; border-radius: 6px; font-size: 15px; }
+/* try-it panel */
+.try { display: grid; gap: 14px; }
+.try h3 { margin: 0; }
+.ctrl { display: grid; gap: 6px; }
+.ctrl label { font-weight: 500; font-size: 14px; display: flex; justify-content: space-between; gap: 10px; }
+.ctrl label output { font-family: var(--font-mono); color: var(--accent); }
+input[type="range"] { width: 100%; accent-color: var(--accent); }
+.check { display: flex; align-items: center; gap: 10px; font-size: 15px; cursor: pointer; }
+.check input { width: 18px; height: 18px; accent-color: var(--accent); }
+.payload { margin: 0; font-family: var(--font-mono); font-size: 12.5px; background: var(--panel-2); border-radius: 8px; padding: 10px 12px; overflow-x: auto; white-space: pre; }
+.payload .t { color: var(--muted); }
+.verdict { display: flex; flex-wrap: wrap; gap: 8px; }
+.badge { font: 600 13px var(--font-body); padding: 4px 10px; border-radius: 6px; background: var(--panel-2); border: 1px solid var(--line); }
+.badge.good { color: var(--ok); border-color: var(--ok); }
+.badge.bad { color: var(--bad); border-color: var(--bad); }
+.badge.warn { color: var(--warn); border-color: var(--warn); }
+.mini { width: 100%; height: auto; max-width: 100%; }
+/* architecture map */
+#arch { width: 100%; min-width: 820px; height: auto; }
+.box { fill: var(--panel); stroke: var(--line); stroke-width: 2; }
+.group { fill: var(--panel-2); stroke: var(--line); stroke-width: 1.5; }
+.chip { fill: var(--panel); stroke: var(--plastic-edge); stroke-width: 1.5; }
+.chip-link { cursor: pointer; }
+.chip-link:hover .chip { stroke: var(--accent); stroke-width: 2.5; }
+.chip-static { fill: none; stroke: var(--plastic-edge); stroke-dasharray: 5 4; stroke-width: 1.5; }
+.edge { fill: none; stroke: var(--plastic-edge); stroke-width: 3; stroke-linejoin: round; }
+.edge.hot { stroke: var(--accent); stroke-width: 5; stroke-dasharray: 10 8; animation: march .7s linear infinite; }
+.edge.hot.rev { animation-direction: reverse; }
+@keyframes march { to { stroke-dashoffset: -18; } }
+.node.hot .box { stroke: var(--accent); stroke-width: 3.5; }
+.topics { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 8px; }
+.topic-btn { text-align: left; font: 500 13px var(--font-mono); padding: 9px 11px; border-radius: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--fg); cursor: pointer; }
+.topic-btn span { display: block; font: 400 12px var(--font-body); color: var(--muted); margin-top: 2px; }
+.topic-btn[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); }
+.topic-detail { display: grid; gap: 8px; }
+.topic-detail .row { display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 14px; color: var(--muted); }
+.topic-detail .row b { color: var(--fg); font-weight: 600; }
+/* fan view */
+.w-switched { stroke: var(--w-pwr); opacity: .35; transition: opacity .25s; stroke-dasharray: 10 8; }
+.on .w-switched { opacity: 1; stroke-dasharray: none; }
+.led { fill: var(--led-off); transition: fill .2s; }
+.on .led { fill: var(--led-on); }
+.lever { transition: transform .2s; transform-origin: 540px 250px; transform: rotate(-28deg); }
+.on .lever { transform: rotate(0deg); }
+.blades { transform-origin: 905px 190px; }
+.on .blades { animation: spin .35s linear infinite; }
+.desk-fan-blades { transform-origin: 700px 160px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+.eye-lid { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .edge.hot, .on .blades { animation: none; }
+  .lever, .w-switched, .led { transition: none; }
+}
+.perclos-bar { height: 12px; border-radius: 6px; background: var(--panel-2); overflow: hidden; position: relative; border: 1px solid var(--line); }
+.perclos-bar i { display: block; height: 100%; background: var(--accent); width: 0; }
+.perclos-bar b { position: absolute; top: -3px; bottom: -3px; left: 30%; width: 2px; background: var(--bad); }
+</style>
+</head>
+<body>
+
+<header class="top gutter">
+  <div class="inner">
+    <h1>FocusDesk, part by part</h1>
+    <p class="lede">A smart desk that notices when you get sleepy, slouch or pick up your phone, and turns on a fan to wake you. Start with the whole system, then open each part to see how it's wired and try it.</p>
+  </div>
+</header>
+
+<nav class="tabs gutter" aria-label="Parts">
+  <div class="inner" id="tabs">
+    <a href="#overview">Whole system</a>
+    <a href="#mpu6050">MPU6050 <small>chair</small></a>
+    <a href="#ky018">KY-018 <small>light</small></a>
+    <a href="#ky003">KY-003 <small>phone dock</small></a>
+    <a href="#hcsr04">HC-SR04 <small>distance</small></a>
+    <a href="#ky001">KY-001 <small>temperature</small></a>
+    <a href="#camera">Camera <small>eyes, phone</small></a>
+    <a href="#fan">Relay + fan <small>actuator</small></a>
+  </div>
+</nav>
+
+<main class="gutter">
+<div class="inner">
+
+<!-- ===================== OVERVIEW ===================== -->
+<section class="view" id="v-overview" data-view="overview">
+  <div class="view-head">
+    <span class="eyebrow">Whole system</span>
+    <h2>Three boxes talking through one message board</h2>
+    <p class="lede">The ESP32 by the chair and the Raspberry Pi on the desk each read their sensors and post messages to Mosquitto, the MQTT broker on your laptop. The backend reads those messages, decides what to do, saves history to InfluxDB and sends commands back. Click a part to open its page, or pick a topic below to watch where its messages go.</p>
+  </div>
+
+  <div class="panel scroll">
+    <svg id="arch" viewBox="0 0 1100 620" role="img" aria-label="System map: ESP32 sensor node and Raspberry Pi gateway connect over MQTT to the Mosquitto broker on the laptop, which feeds the FastAPI backend. The backend writes to InfluxDB and SQLite, asks Gemini in the cloud, and serves the dashboard.">
+      <!-- edges first -->
+      <path class="edge" id="e-esp" d="M320 155 H370 V280 H430"/>
+      <path class="edge" id="e-rpi" d="M320 455 H370 V310 H430"/>
+      <path class="edge" id="e-be" d="M600 295 H680"/>
+      <path class="edge" d="M860 275 H880 V185 H900"/>
+      <path class="edge" d="M860 295 H900"/>
+      <path class="edge" d="M860 315 H880 V420 H900"/>
+      <path class="edge" d="M770 250 V112"/>
+      <path class="edge" d="M320 545 H770 V340" stroke-dasharray="3 6"/>
+      <text x="376" y="230" class="small">MQTT</text>
+      <text x="376" y="374" class="small">MQTT</text>
+      <text x="618" y="285" class="small">MQTT</text>
+      <text x="782" y="190" class="small">HTTPS</text>
+      <text x="500" y="537" class="small">HTTP: camera frame every 1.5 s, phone crops</text>
+
+      <!-- ESP32 group -->
+      <g class="node" id="n-esp">
+        <rect class="box" x="20" y="30" width="300" height="250" rx="14"/>
+        <text x="40" y="58" font-weight="700">Sensor node · ESP32-S3</text>
+        <text x="40" y="76" class="small">next to the chair · USB power</text>
+        <g class="chip-link" data-go="mpu6050" tabindex="0" role="link" aria-label="Open MPU6050"><rect class="chip" x="40" y="92" width="260" height="38" rx="8"/><text x="54" y="116" font-weight="600">MPU6050</text><text x="140" y="116" class="small">chair tilt, fidget</text></g>
+        <g class="chip-link" data-go="ky018" tabindex="0" role="link" aria-label="Open KY-018"><rect class="chip" x="40" y="136" width="260" height="38" rx="8"/><text x="54" y="160" font-weight="600">KY-018</text><text x="140" y="160" class="small">room light</text></g>
+        <g class="chip-link" data-go="ky003" tabindex="0" role="link" aria-label="Open KY-003"><rect class="chip" x="40" y="180" width="260" height="38" rx="8"/><text x="54" y="204" font-weight="600">KY-003</text><text x="140" y="204" class="small">phone on dock?</text></g>
+        <g class="chip-link" data-go="fan" tabindex="0" role="link" aria-label="Open relay and fan"><rect class="chip" x="40" y="224" width="260" height="38" rx="8"/><text x="54" y="248" font-weight="600">KY-019 → fan</text><text x="170" y="248" class="small">the actuator</text></g>
+      </g>
+
+      <!-- RPi group -->
+      <g class="node" id="n-rpi">
+        <rect class="box" x="20" y="320" width="300" height="270" rx="14"/>
+        <text x="40" y="348" font-weight="700">Gateway · Raspberry Pi 5</text>
+        <text x="40" y="366" class="small">on the desk stand · USB-C power</text>
+        <g class="chip-link" data-go="hcsr04" tabindex="0" role="link" aria-label="Open HC-SR04"><rect class="chip" x="40" y="382" width="260" height="38" rx="8"/><text x="54" y="406" font-weight="600">HC-SR04</text><text x="140" y="406" class="small">distance to you</text></g>
+        <g class="chip-link" data-go="ky001" tabindex="0" role="link" aria-label="Open KY-001"><rect class="chip" x="40" y="426" width="260" height="38" rx="8"/><text x="54" y="450" font-weight="600">KY-001</text><text x="140" y="450" class="small">room temperature</text></g>
+        <g class="chip-link" data-go="camera" tabindex="0" role="link" aria-label="Open camera"><rect class="chip" x="40" y="470" width="260" height="38" rx="8"/><text x="54" y="494" font-weight="600">Camera</text><text x="140" y="494" class="small">eyes, head, phone</text></g>
+        <rect class="chip-static" x="40" y="514" width="260" height="38" rx="8"/>
+        <text x="54" y="538" class="small">runs MediaPipe + YOLOv8n on the Pi</text>
+      </g>
+
+      <!-- Laptop group -->
+      <rect class="group" x="400" y="170" width="680" height="430" rx="16"/>
+      <text x="420" y="198" font-weight="700">Laptop · Docker</text>
+      <text x="420" y="216" class="small">same phone hotspot as the boards</text>
+
+      <g class="node" id="n-broker">
+        <rect class="box" x="430" y="250" width="170" height="90" rx="12"/>
+        <text x="515" y="288" text-anchor="middle" font-weight="700">Mosquitto</text>
+        <text x="515" y="308" text-anchor="middle" class="small">MQTT broker :1883</text>
+      </g>
+      <g class="node" id="n-be">
+        <rect class="box" x="680" y="250" width="180" height="90" rx="12"/>
+        <text x="770" y="282" text-anchor="middle" font-weight="700">FastAPI backend</text>
+        <text x="770" y="302" text-anchor="middle" class="small">fan rule · slouch rule</text>
+        <text x="770" y="320" text-anchor="middle" class="small">REST + WebSocket</text>
+      </g>
+      <rect class="box" x="900" y="150" width="160" height="70" rx="12"/>
+      <text x="980" y="182" text-anchor="middle" font-weight="700">InfluxDB</text>
+      <text x="980" y="201" text-anchor="middle" class="small">time-series history</text>
+      <rect class="box" x="900" y="262" width="160" height="66" rx="12"/>
+      <text x="980" y="292" text-anchor="middle" font-weight="700">SQLite</text>
+      <text x="980" y="311" text-anchor="middle" class="small">session, calibration</text>
+      <rect class="box" x="900" y="380" width="160" height="80" rx="12"/>
+      <text x="980" y="410" text-anchor="middle" font-weight="700">Dashboard</text>
+      <text x="980" y="429" text-anchor="middle" class="small">live + 1h / 24h / 7d</text>
+      <text x="980" y="446" text-anchor="middle" class="small">in your browser</text>
+
+      <!-- Gemini cloud -->
+      <rect x="680" y="40" width="180" height="72" rx="14" fill="var(--panel)" stroke="var(--plastic-edge)" stroke-width="2" stroke-dasharray="6 5"/>
+      <text x="770" y="70" text-anchor="middle" font-weight="700">Gemini 2.5 Flash</text>
+      <text x="770" y="90" text-anchor="middle" class="small">cloud: phone check, coach</text>
+    </svg>
+  </div>
+
+  <div class="panel topic-detail" id="topicPanel">
+    <h3>MQTT topics: who sends what</h3>
+    <div class="topics" id="topicList"></div>
+    <div id="topicInfo" class="topic-detail"></div>
+  </div>
+
+  <div class="panel scroll">
+    <h3>Where everything sits on the desk</h3>
+    <svg class="mini" viewBox="0 0 760 340" style="min-width:620px" role="img" aria-label="Side view of the desk: user on a chair with the MPU6050 pod on the backrest, laptop and phone dock on the desk, a 28 cm stand behind the laptop with the HC-SR04 and the camera on top, the Raspberry Pi at the base of the stand and the fan at the far end.">
+      <line x1="10" y1="320" x2="750" y2="320" stroke="var(--line)" stroke-width="3"/>
+      <!-- desk -->
+      <rect x="250" y="196" width="490" height="10" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+      <rect x="268" y="206" width="8" height="114" fill="var(--plastic-edge)"/>
+      <rect x="716" y="206" width="8" height="114" fill="var(--plastic-edge)"/>
+      <!-- camera view cone -->
+      <polygon points="570,80 120,30 120,150" fill="var(--accent)" opacity=".08"/>
+      <!-- chair -->
+      <rect x="70" y="226" width="130" height="10" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+      <rect x="80" y="236" width="7" height="84" fill="var(--plastic-edge)"/>
+      <rect x="185" y="236" width="7" height="84" fill="var(--plastic-edge)"/>
+      <rect x="60" y="100" width="12" height="136" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+      <rect x="72" y="150" width="14" height="24" rx="3" fill="#5b3fa8"/>
+      <line x1="79" y1="148" x2="70" y2="66" stroke="var(--muted)" stroke-width="1.2"/>
+      <text x="20" y="60" class="small">MPU6050 pod</text>
+      <!-- person -->
+      <g stroke="var(--muted)" stroke-width="9" stroke-linecap="round" fill="none">
+        <path d="M140 116 Q136 170 122 224"/>
+        <path d="M122 226 H215"/>
+        <path d="M215 226 V312"/>
+        <path d="M140 140 Q200 176 306 188"/>
+      </g>
+      <circle cx="148" cy="92" r="21" fill="var(--muted)"/>
+      <!-- pod cable -->
+      <path d="M86 170 Q160 290 262 194" fill="none" stroke="#5b3fa8" stroke-width="2" stroke-dasharray="5 4"/>
+      <!-- ESP32 -->
+      <rect x="256" y="186" width="34" height="10" rx="2" fill="#1e2a33"/>
+      <text x="273" y="226" text-anchor="middle" class="small">ESP32 + KY-018</text>
+      <!-- laptop -->
+      <rect x="300" y="190" width="110" height="6" rx="2" fill="var(--plastic-edge)"/>
+      <line x1="410" y1="193" x2="432" y2="120" stroke="var(--plastic-edge)" stroke-width="6" stroke-linecap="round"/>
+      <text x="355" y="226" text-anchor="middle" class="small">laptop</text>
+      <!-- dock -->
+      <rect x="468" y="186" width="54" height="10" rx="2" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="1.5"/>
+      <rect x="474" y="180" width="42" height="6" rx="2" fill="var(--fg)"/>
+      <rect x="487" y="196" width="16" height="6" fill="#1a5fb4"/>
+      <text x="495" y="170" text-anchor="middle" class="small">phone dock</text>
+      <text x="495" y="226" text-anchor="middle" class="small">KY-003 under it</text>
+      <!-- stand -->
+      <rect x="580" y="106" width="14" height="90" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+      <text x="602" y="156" class="small">28 cm</text>
+      <rect x="566" y="92" width="42" height="14" rx="2" fill="#1a5fb4"/>
+      <circle cx="577" cy="99" r="4.5" fill="var(--metal)"/><circle cx="597" cy="99" r="4.5" fill="var(--metal)"/>
+      <line x1="566" y1="99" x2="150" y2="140" stroke="var(--w-sig)" stroke-width="2" stroke-dasharray="7 6"/>
+      <text x="300" y="112" class="small" style="fill:var(--w-sig)">ultrasound → dist_cm</text>
+      <g transform="rotate(15 585 80)">
+        <rect x="568" y="70" width="34" height="20" rx="4" fill="#222b33"/>
+        <circle cx="570" cy="80" r="6" fill="#5c6b78"/>
+      </g>
+      <text x="612" y="64" class="small">camera, tilted up 15°</text>
+      <text x="612" y="102" class="small">HC-SR04</text>
+      <!-- RPi -->
+      <rect x="612" y="180" width="52" height="16" rx="2" fill="#1f6f43"/>
+      <text x="638" y="226" text-anchor="middle" class="small">Pi 5 + KY-001</text>
+      <!-- fan -->
+      <rect x="696" y="176" width="8" height="20" fill="var(--plastic-edge)"/>
+      <circle cx="700" cy="160" r="22" fill="var(--panel)" stroke="var(--plastic-edge)" stroke-width="2"/>
+      <g fill="var(--accent)" opacity=".85">
+        <ellipse cx="700" cy="149" rx="5" ry="10"/>
+        <ellipse cx="700" cy="149" rx="5" ry="10" transform="rotate(120 700 160)"/>
+        <ellipse cx="700" cy="149" rx="5" ry="10" transform="rotate(240 700 160)"/>
+      </g>
+      <text x="700" y="130" text-anchor="middle" class="small">fan</text>
+    </svg>
+  </div>
+
+  <div class="cards">
+    <div class="card">
+      <h3>The 5 sensor types (rubric #1)</h3>
+      <p>MPU6050, KY-018 and KY-003 on the ESP32. HC-SR04 and KY-001 on the Pi. That's exactly 5, so every one has to work.</p>
+    </div>
+    <div class="card">
+      <h3>What makes the fan turn on</h3>
+      <p>You're seated, and either the camera says you're drowsy (with enough light to trust it) or the room is over 30 °C. See <a href="#fan">Relay + fan</a> to try the rule.</p>
+    </div>
+    <div class="card">
+      <h3>What the camera changes</h3>
+      <p>Drowsy eyes turn the fan on. A phone in your hand, confirmed by Gemini, pauses your focus session. That's rubric #8: the image output changes what the system does.</p>
+    </div>
+  </div>
+</section>
+
+<!-- ===================== SENSOR VIEWS (filled by script) ===================== -->
+<div id="sensorViews"></div>
+
+<!-- ===================== FAN ===================== -->
+<section class="view" id="v-fan" data-view="fan" hidden>
+  <div class="view-head">
+    <span class="eyebrow">Actuator · on the ESP32</span>
+    <h2>KY-019 relay + USB fan</h2>
+    <p class="lede">The relay is a switch the ESP32 flips. It sits in the middle of a USB extension cable between a phone charger and the fan. The backend decides when the fan should run; the ESP32 double-checks before switching it on.</p>
+    <div class="pills"><span class="pill rubric">Rubric #5 actuator</span><span class="pill rubric">Rubric #8 image changes behaviour</span></div>
+  </div>
+  <div class="split">
+    <div class="panel scroll">
+      <svg id="fanDiagram" viewBox="0 0 1000 600" style="width:100%;min-width:720px;height:auto" role="img" aria-label="Phone charger feeds a USB extension cable. The red wire goes through the relay's COM and NO terminals; the black wire goes straight through. The relay's plus and minus pins take power from the charger side. ESP32 GPIO5 drives the relay's S pin, and ESP32 GND joins the black wire. The fan plugs into the socket end.">
+        <rect x="18" y="215" width="52" height="90" rx="8" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <rect x="32" y="240" width="8" height="18" rx="2" fill="var(--plastic-edge)"/><rect x="48" y="240" width="8" height="18" rx="2" fill="var(--plastic-edge)"/>
+        <text x="44" y="328" text-anchor="middle" class="small">Wall</text>
+        <rect x="76" y="205" width="124" height="110" rx="14" fill="var(--panel)" stroke="var(--plastic-edge)" stroke-width="2.5"/>
+        <text x="138" y="252" text-anchor="middle" font-weight="600">Phone</text>
+        <text x="138" y="272" text-anchor="middle" font-weight="600">charger</text>
+        <text x="138" y="292" text-anchor="middle" class="small">5 V</text>
+        <rect x="200" y="252" width="42" height="40" rx="5" fill="var(--metal)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <text x="221" y="318" text-anchor="middle" class="small">plug end</text>
+        <path class="wire" style="stroke:var(--w-gnd);stroke-width:6" d="M242 282 H330 V440 H740 V282 H782"/>
+        <path class="wire" style="stroke:var(--w-pwr);stroke-width:6" d="M242 262 H400 V150 H540 V196"/>
+        <path class="wire" style="stroke:var(--w-pwr);stroke-width:6" d="M400 262 V390 H480 V352"/>
+        <path class="wire" style="stroke:var(--w-gnd);stroke-width:6" d="M540 352 V440"/>
+        <path class="wire w-switched" style="stroke-width:6" d="M600 196 V120 H760 V262 H782"/>
+        <path class="wire" style="stroke:var(--w-sig);stroke-width:6" d="M600 352 V430 A10 10 0 0 1 600 450 V500"/>
+        <path class="wire" style="stroke:var(--w-gnd);stroke-width:6" d="M690 500 V440"/>
+        <circle cx="400" cy="262" r="8" fill="var(--w-pwr)"/><circle cx="540" cy="440" r="8" fill="var(--w-gnd)"/><circle cx="690" cy="440" r="8" fill="var(--w-gnd)"/>
+        <text x="252" y="246" class="small">red wire (+5 V)</text>
+        <text x="345" y="470" class="small">black wire (GND), goes straight through</text>
+        <text x="612" y="112" class="small">red wire, only live when relay is ON</text>
+        <text x="330" y="140" class="small" text-anchor="middle">✂ cable cut here,</text>
+        <text x="330" y="156" class="small" text-anchor="middle">relay goes in between</text>
+        <rect x="440" y="192" width="220" height="168" rx="10" fill="#1a5fb4"/>
+        <rect x="462" y="188" width="156" height="22" rx="4" fill="#2e9e5b"/>
+        <circle cx="480" cy="199" r="7" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/><circle cx="540" cy="199" r="7" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/><circle cx="600" cy="199" r="7" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/>
+        <text x="480" y="228" text-anchor="middle" class="mono ink">NC</text><text x="540" y="228" text-anchor="middle" class="mono ink">COM</text><text x="600" y="228" text-anchor="middle" class="mono ink">NO</text>
+        <line x1="540" y1="232" x2="540" y2="250" stroke="#fff" stroke-width="3"/><circle cx="540" cy="250" r="4" fill="#fff"/><circle cx="600" cy="250" r="4" fill="#fff"/>
+        <line x1="600" y1="232" x2="600" y2="246" stroke="#fff" stroke-width="3"/>
+        <line class="lever" x1="540" y1="250" x2="598" y2="250" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/>
+        <text x="570" y="276" text-anchor="middle" class="small ink">the switch</text>
+        <circle class="led" cx="638" cy="300" r="6"/>
+        <text x="638" y="322" text-anchor="middle" class="mono ink" style="font-size:10px">LED</text>
+        <text x="452" y="304" class="ink" style="font-weight:600">Relay</text>
+        <text x="452" y="320" class="mono ink">KY-019</text>
+        <rect x="472" y="344" width="16" height="16" fill="#111"/><rect x="532" y="344" width="16" height="16" fill="#111"/><rect x="592" y="344" width="16" height="16" fill="#111"/>
+        <text x="480" y="338" text-anchor="middle" class="mono ink">+</text><text x="540" y="338" text-anchor="middle" class="mono ink">−</text><text x="600" y="338" text-anchor="middle" class="mono ink">S</text>
+        <rect x="560" y="500" width="180" height="74" rx="8" fill="#1e2a33" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <text x="650" y="532" text-anchor="middle" class="ink" style="font-weight:600">ESP32-S3</text>
+        <text x="650" y="552" text-anchor="middle" class="mono ink-dim">powered by laptop USB</text>
+        <text x="610" y="494" class="mono" style="fill:var(--w-sig)">GPIO5</text>
+        <text x="700" y="494" class="mono small">GND</text>
+        <rect x="782" y="252" width="44" height="40" rx="5" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <rect x="792" y="264" width="24" height="16" rx="2" fill="var(--plastic-edge)"/>
+        <text x="804" y="318" text-anchor="middle" class="small">socket end</text>
+        <path d="M826 272 H850 Q870 272 870 300 V330" fill="none" stroke="var(--plastic-edge)" stroke-width="5" stroke-linecap="round"/>
+        <rect x="880" y="300" width="50" height="34" rx="6" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <rect x="900" y="250" width="10" height="52" fill="var(--plastic-edge)"/>
+        <circle cx="905" cy="190" r="62" fill="var(--panel)" stroke="var(--plastic-edge)" stroke-width="3"/>
+        <g class="blades">
+          <ellipse cx="905" cy="160" rx="13" ry="28" fill="var(--accent)" opacity=".85"/>
+          <ellipse cx="905" cy="160" rx="13" ry="28" fill="var(--accent)" opacity=".85" transform="rotate(120 905 190)"/>
+          <ellipse cx="905" cy="160" rx="13" ry="28" fill="var(--accent)" opacity=".85" transform="rotate(240 905 190)"/>
+        </g>
+        <circle cx="905" cy="190" r="9" fill="var(--plastic-edge)"/>
+        <text x="905" y="112" text-anchor="middle" font-weight="600">USB fan</text>
+        <text x="905" y="360" text-anchor="middle" class="small">plugs in here</text>
+      </svg>
+      <div class="legend"><span><i style="background:var(--w-pwr)"></i>red wire, +5 V</span><span><i style="background:var(--w-gnd)"></i>black wire, GND</span><span><i style="background:var(--w-sig)"></i>signal from ESP32</span></div>
+    </div>
+    <div class="panel try">
+      <h3>Try the fan rule</h3>
+      <label class="check"><input type="checkbox" id="f-seated" checked> You're sitting at the desk</label>
+      <label class="check"><input type="checkbox" id="f-drowsy"> Camera says you're drowsy</label>
+      <label class="check"><input type="checkbox" id="f-light" checked> Room is bright enough (KY-018)</label>
+      <div class="ctrl"><label for="f-temp">Room temperature <output id="f-temp-o"></output></label><input type="range" id="f-temp" min="22" max="36" step="0.5" value="27"></div>
+      <div class="verdict" id="f-verdict"></div>
+      <pre class="payload" id="f-payload"></pre>
+      <p class="lede" style="margin:0;font-size:14px">The ESP32 also turns the fan off by itself if it stops hearing from the backend or the Pi for 15 s, so a crash never leaves the fan running.</p>
+    </div>
+  </div>
+  <div class="cards">
+    <div class="card"><h3>What plugs into what</h3><ol><li>Phone charger into the wall.</li><li>Plug end of the USB extension cable into the charger.</li><li>Fan into the socket end of the extension cable.</li></ol></div>
+    <div class="card"><h3>Buy</h3><ul><li>USB fan with no battery that runs as soon as it's plugged in</li><li>USB extension cable, A male to A female</li></ul><p style="margin-top:8px;color:var(--muted);font-size:14px">No fan yet? A USB lamp works the same way for testing.</p></div>
+    <div class="card"><h3>Build steps</h3><ul class="steps"><li><span class="id">H5</span><span>Relay switches the fan; 50 on/off toggles without the ESP32 restarting<span class="todo">to do</span></span></li><li><span class="id">M5</span><span>Backend fan rule + stand-up and unplug safety tests<span class="todo">to do</span></span></li></ul></div>
+  </div>
+</section>
+
+</div>
+</main>
+
+<script>
+(function () {
+  // ---------- wiring generator ----------
+  var WC = { pwr: 'var(--w-pwr)', v33: 'var(--w-33)', gnd: 'var(--w-gnd)', sig: 'var(--w-sig)', sig2: 'var(--w-sig2)' };
+  var WN = { pwr: '5 V power', v33: '3.3 V power', gnd: 'ground (GND)', sig: 'signal', sig2: 'second signal' };
+  function esc(s) { return String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;'); }
+  function wiring(c) {
+    var gap = c.gap || 50, top = 116;
+    var n = Math.max(c.board.pins.length, c.module.pins.length);
+    var H = top + (n - 1) * gap + 60;
+    var y = function (i) { return top + i * gap; };
+    var s = '<svg viewBox="0 0 760 ' + H + '" style="width:100%;min-width:600px;height:auto" role="img" aria-label="' + esc(c.aria) + '">';
+    s += '<rect x="30" y="40" width="190" height="' + (H - 70) + '" rx="12" fill="' + c.board.color + '"/>';
+    s += '<text x="46" y="68" class="ink" font-weight="700">' + c.board.name + '</text><text x="46" y="88" class="small ink-dim">' + c.board.sub + '</text>';
+    s += '<rect x="540" y="40" width="190" height="' + (H - 70) + '" rx="12" fill="' + c.module.color + '"/>';
+    s += '<text x="714" y="68" text-anchor="end" class="ink" font-weight="700">' + c.module.name + '</text><text x="714" y="88" text-anchor="end" class="small ink-dim">' + c.module.sub + '</text>';
+    c.wires.forEach(function (w, k) {
+      var lane = w.lane || (290 + k * 45), yb = y(w.from), ym = y(w.to);
+      var d = yb === ym ? 'M220 ' + yb + ' H540' : 'M220 ' + yb + ' H' + lane + ' V' + ym + ' H540';
+      s += '<path class="wire" style="stroke:' + WC[w.c] + '" d="' + d + '"/>';
+    });
+    if (c.extra) s += c.extra;
+    c.board.pins.forEach(function (p, i) {
+      s += '<circle cx="220" cy="' + y(i) + '" r="6" fill="#b8c0c8"/><text x="206" y="' + (y(i) + 4) + '" text-anchor="end" class="mono ink">' + p + '</text>';
+    });
+    c.module.pins.forEach(function (p, i) {
+      s += '<circle cx="540" cy="' + y(i) + '" r="6" fill="#b8c0c8"/><text x="554" y="' + (y(i) + 4) + '" class="mono ink">' + p + '</text>';
+    });
+    if (c.note) s += '<text x="380" y="' + (H - 12) + '" text-anchor="middle" class="small">' + c.note + '</text>';
+    s += '</svg>';
+    var used = {}; var leg = '';
+    c.wires.forEach(function (w) { if (!used[w.c]) { used[w.c] = 1; leg += '<span><i style="background:' + WC[w.c] + '"></i>' + (w.name || WN[w.c]) + '</span>'; } });
+    if (c.legendExtra) leg += c.legendExtra;
+    return s + '<div class="legend">' + leg + '</div>';
+  }
+  var ESP = { name: 'ESP32-S3', sub: 'sensor node', color: '#1e2a33' };
+  var RPI = { name: 'Raspberry Pi 5', sub: '40-pin header', color: '#1f6f43' };
+  function board(b, pins) { return { name: b.name, sub: b.sub, color: b.color, pins: pins }; }
+
+  // ---------- sensor views ----------
+  var SENSORS = [
+    {
+      id: 'mpu6050', eyebrow: 'Sensor · on the ESP32 · I2C', title: 'MPU6050 (GY-521) chair pod',
+      lede: 'A motion sensor in a small pod clipped to the back of your chair. It tells us how far the backrest leans and how much you fidget. It talks to the ESP32 over I2C, the only I2C sensor in the project.',
+      pills: ['Rubric #1 sensor type', 'Rubric #2 I2C', 'Rubric #3 node sensor'],
+      wiring: {
+        aria: 'ESP32 GPIO21 to SDA, GPIO47 to SCL, 5V to VCC, GND to GND on the MPU6050.',
+        board: board(ESP, ['GPIO21 · SDA', 'GPIO47 · SCL', '5V', 'GND']),
+        module: { name: 'MPU6050', sub: 'GY-521, address 0x68', color: '#5b3fa8', pins: ['VCC', 'GND', 'SCL', 'SDA'] },
+        wires: [{ from: 2, to: 0, c: 'pwr', lane: 300 }, { from: 3, to: 1, c: 'gnd', lane: 340 }, { from: 1, to: 2, c: 'sig2', lane: 430, name: 'SCL (clock)' }, { from: 0, to: 3, c: 'sig', lane: 470, name: 'SDA (data)' }],
+        note: 'up to 0.8 m of twisted cable · SDA and SCL each twisted with a GND wire'
+      },
+      facts: [
+        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>chair_tilt_deg</code> (backrest lean) and <code>motion_rms</code> (how much you move).'],
+        ['What it does not do', 'It doesn’t decide slouching or the fan. Slouch comes from the HC-SR04 and the camera. The chair data goes to the dashboard and the Gemini coach.']
+      ],
+      steps: [['H1', 'I2C scan shows 0x68 in 10 of 10 scans over the long cable'], ['H2', 'Tilt reads within ±3° at 20°; fidgeting reads at least 3× higher than sitting still']],
+      sim: 'mpu'
+    },
+    {
+      id: 'ky018', eyebrow: 'Sensor · on the ESP32 · analog', title: 'KY-018 light sensor',
+      lede: 'A light-dependent resistor that reads how bright the desk is. When it’s too dark, the camera can’t judge your eyes reliably, so the drowsy fan rule is switched off.',
+      pills: ['Rubric #1 sensor type', 'Rubric #3 node sensor'],
+      wiring: {
+        aria: 'ESP32 GPIO4 to S, 3.3V to plus, GND to minus on the KY-018.',
+        board: board(ESP, ['GPIO4 · ADC', '3.3V', 'GND']),
+        module: { name: 'KY-018', sub: 'light sensor (LDR)', color: '#1a5fb4', pins: ['S', '+', '−'] },
+        wires: [{ from: 0, to: 0, c: 'sig', name: 'analog signal' }, { from: 1, to: 1, c: 'v33' }, { from: 2, to: 2, c: 'gnd' }]
+      },
+      warn: 'Power it from <b>3.3V, not 5V</b>. The ESP32’s analog input only reads up to about 3.3 V.',
+      facts: [
+        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>ldr_raw</code> (0–4095) and <code>light_ok_int</code>.'],
+        ['Where the threshold comes from', 'In step H3 you measure it covered and under a desk lamp, then pick <code>LIGHT_OK_MIN</code>. It’s 1500 for now.']
+      ],
+      steps: [['H3', 'Covered vs lamp readings differ by more than 1000; set LIGHT_OK_MIN']],
+      sim: 'ldr'
+    },
+    {
+      id: 'ky003', eyebrow: 'Sensor · on the ESP32 · digital', title: 'KY-003 Hall sensor phone dock',
+      lede: 'A magnet sensor hidden under the phone dock, with a small magnet taped to your phone case. When the phone leaves the dock, the Pi starts looking for it with YOLO. When it’s docked, YOLO sleeps to save power.',
+      pills: ['Rubric #1 sensor type', 'Rubric #3 node sensor'],
+      wiring: {
+        aria: 'ESP32 GPIO18 to S, 3.3V to plus, GND to minus on the KY-003.',
+        board: board(ESP, ['GPIO18', '3.3V', 'GND']),
+        module: { name: 'KY-003', sub: 'Hall magnet sensor', color: '#1a5fb4', pins: ['S', '+', '−'] },
+        wires: [{ from: 0, to: 0, c: 'sig', name: 'digital signal' }, { from: 1, to: 1, c: 'v33' }, { from: 2, to: 2, c: 'gnd' }]
+      },
+      facts: [
+        ['What it sends', 'Only when it changes, on <code>desk/node/dock</code>: <code>phone_docked_int</code>. It’s retained, so the Pi gets the latest value even after a restart.'],
+        ['How it reads', 'Magnet near pulls the pin LOW, which means docked. The ESP32 waits 300 ms before trusting a change, so it doesn’t flicker.']
+      ],
+      steps: [['H4', '20 dock/lift cycles give exactly 20 docked and 20 undocked events'], ['H9', 'Build the dock (foam board or cardboard)']],
+      sim: 'hall'
+    },
+    {
+      id: 'hcsr04', eyebrow: 'Sensor · on the Raspberry Pi · ultrasonic', title: 'HC-SR04 distance sensor',
+      lede: 'Sits on top of the 28 cm stand and bounces sound off your chest. It tells us whether you’re in the chair, whether you’re too close to the screen, and, together with the camera, whether you’re slouching forward.',
+      pills: ['Rubric #1 sensor type', 'Rubric #4 gateway sensor', 'No slack: needed for 2 points'],
+      wiring: {
+        aria: 'Raspberry Pi pin 2 5V to VCC, pin 16 GPIO23 to Trig, HC-SR04 Echo through a 1 kilo-ohm resistor to pin 18 GPIO24, with a 1.8 kilo-ohm resistor from that point to ground, pin 6 GND to GND.',
+        gap: 60,
+        board: board(RPI, ['pin 2 · 5V', 'pin 16 · GPIO23', 'pin 18 · GPIO24', 'pin 6 · GND']),
+        module: { name: 'HC-SR04', sub: 'ultrasonic distance', color: '#1a5fb4', pins: ['VCC', 'Trig', 'Echo', 'GND'] },
+        wires: [{ from: 0, to: 0, c: 'pwr' }, { from: 1, to: 1, c: 'sig2', name: 'Trig (Pi → sensor)' }, { from: 3, to: 3, c: 'gnd' }],
+        extra:
+          '<path class="wire" style="stroke:var(--w-sig)" d="M540 236 H500"/>' +
+          '<rect x="440" y="227" width="60" height="18" rx="3" fill="var(--panel)" stroke="var(--fg)" stroke-width="2"/>' +
+          '<text x="470" y="219" text-anchor="middle" class="mono">1 kΩ</text>' +
+          '<path class="wire" style="stroke:var(--w-sig)" d="M440 236 H220"/>' +
+          '<path class="wire" style="stroke:var(--w-sig)" d="M380 236 V252"/>' +
+          '<rect x="371" y="252" width="18" height="32" rx="3" fill="var(--panel)" stroke="var(--fg)" stroke-width="2"/>' +
+          '<path class="wire" style="stroke:var(--w-gnd)" d="M380 284 V296"/>' +
+          '<circle cx="380" cy="236" r="6" fill="var(--w-sig)"/><circle cx="380" cy="296" r="6" fill="var(--w-gnd)"/>' +
+          '<text x="396" y="273" class="mono">1.8 kΩ</text>' +
+          '<text x="300" y="226" text-anchor="middle" class="mono" style="fill:var(--w-sig)">3.21 V here</text>',
+        legendExtra: '<span><i style="background:var(--w-sig)"></i>Echo (sensor → Pi), through the resistors</span>'
+      },
+      warn: 'The sensor’s Echo pin outputs <b>5 V</b>, but the Pi’s pins only take <b>3.3 V</b>. The two resistors drop it to 3.21 V. Before you connect GPIO24, check that point with a multimeter: it must read 3.3 V or less.',
+      facts: [
+        ['What it sends', 'Every 2 s, on <code>desk/gw/desk_env</code>: <code>dist_cm</code>, <code>seated_int</code> (under 90 cm) and <code>too_close_int</code> (under 40 cm).'],
+        ['How slouch is decided', 'You calibrate sitting upright. If you get 12 cm closer <i>and</i> your head tips down 10° for 60 s, the backend marks a slouch.']
+      ],
+      steps: [['H6', 'Divider reads ≤3.3 V; 30/60/100 cm targets within ±3 cm; no hang without a target'], ['H9', 'Seated reads under 90 cm, empty chair over 90 cm']],
+      sim: 'dist'
+    },
+    {
+      id: 'ky001', eyebrow: 'Sensor · on the Raspberry Pi · 1-Wire', title: 'KY-001 temperature sensor (DS18B20)',
+      lede: 'A digital thermometer on the Pi. If the room goes over 30 °C while you’re sitting there, the fan turns on to keep you comfortable.',
+      pills: ['Rubric #1 sensor type', 'Rubric #4 gateway sensor', 'No slack: needed for 2 points'],
+      wiring: {
+        aria: 'Raspberry Pi pin 1 3.3V to plus, pin 7 GPIO4 to S, pin 9 GND to minus on the KY-001.',
+        board: board(RPI, ['pin 1 · 3.3V', 'pin 7 · GPIO4', 'pin 9 · GND']),
+        module: { name: 'KY-001', sub: 'DS18B20 thermometer', color: '#1e2a33', pins: ['S', '+', '−'] },
+        wires: [{ from: 0, to: 1, c: 'v33', lane: 330 }, { from: 1, to: 0, c: 'sig', lane: 420, name: 'data (1-Wire)' }, { from: 2, to: 2, c: 'gnd' }]
+      },
+      warn: 'Turn on 1-Wire first: add <code>dtoverlay=w1-gpio-pi5,gpiopin=4</code> to <code>/boot/firmware/config.txt</code> and reboot. Pi GPIO4 is pin 7 on the header; it has nothing to do with the ESP32’s GPIO4.',
+      facts: [
+        ['What it sends', 'Read every 3 s and sent every 2 s on <code>desk/gw/desk_env</code> as <code>temp_c</code>.'],
+        ['Why not the DHT11', 'The KY-015 (DHT11) was out of stock, so the KY-001 is the only temperature sensor.']
+      ],
+      steps: [['H7', 'Sensor shows up in /sys/bus/w1; reads within ±1 °C of a reference thermometer']],
+      sim: 'temp'
+    },
+    {
+      id: 'camera', eyebrow: 'Camera · on the Raspberry Pi · USB', title: 'Camera: eyes, head and phone',
+      lede: 'A USB webcam on top of the stand, tilted up 15° at your face. The Pi runs MediaPipe to measure how open your eyes are and how far your head drops, and YOLOv8n to spot a phone in your hand. Phone crops are blurred and sent to Gemini to double-check.',
+      pills: ['Rubric #6 camera', 'Rubric #7.1 pretrained model', 'Rubric #7.2 AI service', 'Rubric #8 changes behaviour'],
+      facts: [
+        ['What it sends', 'About once a second, on <code>desk/vision/state</code>: <code>ear</code>, <code>head_pitch_deg</code>, <code>perclos</code>, <code>drowsy_int</code>, <code>phone_conf</code>, <code>fps</code>.'],
+        ['EAR and PERCLOS', 'EAR (eye aspect ratio) is how open your eye is. PERCLOS is the share of the last 15 s your eyes were closed. Over 30% means drowsy.'],
+        ['Reading vs sleeping', 'Looking down at a book also shrinks your eyes in the image. Head pitch tells the two apart, so the threshold changes when your head is down.'],
+        ['Privacy', 'Only a cropped, face-blurred picture of the phone area goes to Gemini. Full frames stay on your laptop.']
+      ],
+      steps: [['H8', 'Webcam gives 640×480 at 25+ fps'], ['C1', 'MediaPipe EAR, 12+ fps'], ['C2', 'Head pitch, calibration, PERCLOS'], ['C3', 'YOLOv8n runs only when the phone is off the dock'], ['C4', 'Privacy crop + face blur'], ['C5', 'Gemini phone check + session coach']],
+      sim: 'cam'
+    }
+  ];
+
+  var host = document.getElementById('sensorViews');
+  SENSORS.forEach(function (s) {
+    var html = '<section class="view" id="v-' + s.id + '" data-view="' + s.id + '" hidden>';
+    html += '<div class="view-head"><span class="eyebrow">' + s.eyebrow + '</span><h2>' + s.title + '</h2><p class="lede">' + s.lede + '</p><div class="pills">' +
+      s.pills.map(function (p) { return '<span class="pill ' + (/No slack/.test(p) ? 'noslack' : 'rubric') + '">' + p + '</span>'; }).join('') + '</div></div>';
+    html += '<div class="split"><div class="panel scroll">' + (s.wiring ? wiring(s.wiring) : '<div id="camScene"></div>') + '</div>';
+    html += '<div class="panel try" id="sim-' + s.sim + '"></div></div>';
+    if (s.warn) html += '<div class="warn-box">' + s.warn + '</div>';
+    html += '<div class="cards">' + s.facts.map(function (f) { return '<div class="card"><h3>' + f[0] + '</h3><p>' + f[1] + '</p></div>'; }).join('') +
+      '<div class="card"><h3>Build steps</h3><ul class="steps">' + s.steps.map(function (st) { return '<li><span class="id">' + st[0] + '</span><span>' + st[1] + '<span class="todo">to do</span></span></li>'; }).join('') + '</ul></div></div>';
+    html += '</section>';
+    host.insertAdjacentHTML('beforeend', html);
+  });
+
+  // ---------- sims ----------
+  function $(id) { return document.getElementById(id); }
+  function payload(topic, obj) {
+    return '<span class="t">topic  ' + topic + '</span>\n' + JSON.stringify(obj, null, 1).replace(/\n\s*/g, ' ').replace('{ ', '{').replace(' }', '}');
+  }
+  function badge(cls, txt) { return '<span class="badge ' + cls + '">' + txt + '</span>'; }
+
+  // MPU6050
+  $('sim-mpu').innerHTML =
+    '<h3>Try it</h3>' +
+    '<svg class="mini" viewBox="0 0 300 150" aria-hidden="true"><line x1="40" y1="140" x2="260" y2="140" stroke="var(--line)" stroke-width="3"/>' +
+    '<g id="mpu-back"><rect x="146" y="20" width="12" height="120" rx="3" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/><rect x="158" y="56" width="14" height="24" rx="3" fill="#5b3fa8"/></g>' +
+    '<text x="20" y="24" class="small" id="mpu-lbl">backrest</text></svg>' +
+    '<div class="ctrl"><label for="mpu-tilt">Backrest lean <output id="mpu-tilt-o"></output></label><input type="range" id="mpu-tilt" min="0" max="35" value="8"></div>' +
+    '<label class="check"><input type="checkbox" id="mpu-fidget"> Fidgeting</label>' +
+    '<pre class="payload" id="mpu-p"></pre>';
+  var fidgetT = 0;
+  function mpu() {
+    var t = +$('mpu-tilt').value, f = $('mpu-fidget').checked;
+    $('mpu-tilt-o').textContent = t + '°';
+    $('mpu-back').setAttribute('transform', 'rotate(' + (-t) + ' 152 140)');
+    var rms = f ? 0.085 : 0.012;
+    $('mpu-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: +t.toFixed(1), motion_rms: rms, ldr_raw: 2150, light_ok_int: 1 });
+  }
+  $('mpu-tilt').addEventListener('input', mpu); $('mpu-fidget').addEventListener('change', mpu); mpu();
+
+  // KY-018
+  $('sim-ldr').innerHTML =
+    '<h3>Try it</h3>' +
+    '<div class="ctrl"><label for="ldr-l">Desk brightness <output id="ldr-l-o"></output></label><input type="range" id="ldr-l" min="0" max="100" value="60"></div>' +
+    '<div class="verdict" id="ldr-v"></div><pre class="payload" id="ldr-p"></pre>' +
+    '<p class="lede" style="margin:0;font-size:14px">Whether brighter means higher or lower numbers depends on the module. Step H3 measures it on yours.</p>';
+  function ldr() {
+    var l = +$('ldr-l').value; var raw = Math.round(200 + l * 37);
+    var ok = raw >= 1500 ? 1 : 0;
+    $('ldr-l-o').textContent = l < 15 ? 'dark' : l < 40 ? 'dim' : l < 75 ? 'normal' : 'bright';
+    $('ldr-v').innerHTML = ok ? badge('good', 'light OK: camera trusted') : badge('bad', 'too dark: drowsy fan rule paused');
+    $('ldr-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: 4.2, motion_rms: 0.031, ldr_raw: raw, light_ok_int: ok });
+  }
+  $('ldr-l').addEventListener('input', ldr); ldr();
+
+  // KY-003
+  $('sim-hall').innerHTML =
+    '<h3>Try it</h3>' +
+    '<svg class="mini" viewBox="0 0 300 120" aria-hidden="true"><rect x="70" y="80" width="160" height="16" rx="3" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/><rect x="138" y="96" width="24" height="8" fill="#1a5fb4"/>' +
+    '<g id="hall-phone"><rect x="90" y="66" width="120" height="14" rx="4" fill="var(--fg)"/><rect x="142" y="72" width="16" height="8" fill="var(--bad)"/></g>' +
+    '<text x="150" y="118" text-anchor="middle" class="small">KY-003 under the dock</text></svg>' +
+    '<label class="check"><input type="checkbox" id="hall-d" checked> Phone is on the dock</label>' +
+    '<div class="verdict" id="hall-v"></div><pre class="payload" id="hall-p"></pre>';
+  function hall() {
+    var d = $('hall-d').checked;
+    $('hall-phone').setAttribute('transform', d ? '' : 'translate(0,-56) rotate(-12 150 73)');
+    $('hall-v').innerHTML = d ? badge('good', 'docked · YOLO off, saves CPU') : badge('warn', 'phone lifted · YOLO starts looking');
+    $('hall-p').innerHTML = payload('desk/node/dock', { phone_docked_int: d ? 1 : 0 });
+  }
+  $('hall-d').addEventListener('change', hall); hall();
+
+  // HC-SR04
+  $('sim-dist').innerHTML =
+    '<h3>Try it</h3>' +
+    '<div class="ctrl"><label for="dist-d">Distance from stand to your chest <output id="dist-d-o"></output></label><input type="range" id="dist-d" min="20" max="150" value="60"></div>' +
+    '<label class="check"><input type="checkbox" id="dist-h"> Head tipped down 10° or more</label>' +
+    '<div class="verdict" id="dist-v"></div><pre class="payload" id="dist-p"></pre>' +
+    '<p class="lede" style="margin:0;font-size:14px">Example calibration: you sat upright at 60 cm.</p>';
+  function dist() {
+    var d = +$('dist-d').value, h = $('dist-h').checked, seated = d < 90 ? 1 : 0, close = d < 40 ? 1 : 0, delta = 60 - d;
+    $('dist-d-o').textContent = d + ' cm';
+    var v = seated ? badge('good', 'seated') : badge('warn', 'chair empty: fan stays off');
+    if (close) v += badge('bad', 'too close to the screen');
+    if (seated && delta >= 12 && h) v += badge('bad', 'slouching (if it lasts 60 s)');
+    else if (seated && delta >= 12) v += badge('warn', 'leaning in, head up: not a slouch');
+    $('dist-v').innerHTML = v;
+    $('dist-p').innerHTML = payload('desk/gw/desk_env', { dist_cm: d, seated_int: seated, too_close_int: close, temp_c: 28.4 });
+  }
+  $('dist-d').addEventListener('input', dist); $('dist-h').addEventListener('change', dist); dist();
+
+  // KY-001
+  $('sim-temp').innerHTML =
+    '<h3>Try it</h3>' +
+    '<div class="ctrl"><label for="temp-t">Room temperature <output id="temp-t-o"></output></label><input type="range" id="temp-t" min="20" max="36" step="0.5" value="28"></div>' +
+    '<div class="verdict" id="temp-v"></div><pre class="payload" id="temp-p"></pre>';
+  function temp() {
+    var t = +$('temp-t').value;
+    $('temp-t-o').textContent = t.toFixed(1) + ' °C';
+    $('temp-v').innerHTML = t > 30 ? badge('bad', 'over 30 °C: fan ON (reason HEAT) if you’re seated') : badge('good', 'comfortable');
+    $('temp-p').innerHTML = payload('desk/gw/desk_env', { dist_cm: 54.2, seated_int: 1, too_close_int: 0, temp_c: t });
+  }
+  $('temp-t').addEventListener('input', temp); temp();
+
+  // Camera
+  $('camScene').innerHTML =
+    '<svg class="mini" viewBox="0 0 600 300" role="img" aria-label="A large eye whose opening follows the slider, with the six MediaPipe landmarks used for the eye aspect ratio.">' +
+    '<rect x="0" y="0" width="600" height="300" rx="12" fill="var(--panel-2)"/>' +
+    '<ellipse cx="300" cy="150" rx="200" id="eye-white" ry="80" fill="var(--panel)" stroke="var(--fg)" stroke-width="4"/>' +
+    '<clipPath id="eyeClip"><ellipse cx="300" cy="150" rx="200" id="eye-clip" ry="80"/></clipPath>' +
+    '<circle cx="300" cy="150" r="62" fill="#4b6a88" clip-path="url(#eyeClip)"/><circle cx="300" cy="150" r="26" fill="#111" clip-path="url(#eyeClip)"/>' +
+    '<g id="eye-pts" fill="var(--w-sig)"></g>' +
+    '<text x="24" y="40" class="small">what MediaPipe measures</text>' +
+    '<text x="300" y="282" text-anchor="middle" class="small">EAR = eye height ÷ eye width (6 landmarks)</text></svg>';
+  $('sim-cam').innerHTML =
+    '<h3>Try it</h3>' +
+    '<div class="ctrl"><label for="cam-o">How open your eyes are <output id="cam-o-o"></output></label><input type="range" id="cam-o" min="0" max="100" value="90"></div>' +
+    '<div class="ctrl"><label>Eyes closed in the last 15 s <output id="cam-pc-o"></output></label><div class="perclos-bar" title="red line = 30%"><i id="cam-pc"></i><b></b></div></div>' +
+    '<label class="check"><input type="checkbox" id="cam-ph"> Phone in your hand (off the dock)</label>' +
+    '<div class="verdict" id="cam-v"></div><pre class="payload" id="cam-p"></pre>' +
+    '<p class="lede" style="margin:0;font-size:14px">Drag the eyes nearly shut and hold them there to watch PERCLOS climb past 30%.</p>';
+  var samples = [];
+  function cam() {
+    var o = +$('cam-o').value / 100, ear = 0.08 + 0.24 * o, closed = ear < 0.225;
+    $('cam-o-o').textContent = 'EAR ' + ear.toFixed(2);
+    var ry = Math.max(2, 80 * o);
+    $('eye-white').setAttribute('ry', ry); $('eye-clip').setAttribute('ry', ry);
+    var pts = [[100, 150], [220, 150 - ry * 0.92], [380, 150 - ry * 0.92], [500, 150], [380, 150 + ry * 0.92], [220, 150 + ry * 0.92]];
+    $('eye-pts').innerHTML = pts.map(function (p) { return '<circle cx="' + p[0] + '" cy="' + p[1] + '" r="7"/>'; }).join('');
+    var pc = samples.length ? samples.reduce(function (a, b) { return a + b; }, 0) / samples.length : 0;
+    $('cam-pc').style.width = (pc * 100).toFixed(0) + '%';
+    $('cam-pc-o').textContent = (pc * 100).toFixed(0) + '%';
+    var drowsy = pc > 0.30 ? 1 : 0, ph = $('cam-ph').checked;
+    var v = closed ? badge('warn', 'this frame: eyes closed') : badge('good', 'this frame: eyes open');
+    v += drowsy ? badge('bad', 'drowsy → fan ON') : '';
+    v += ph ? badge('bad', 'phone seen → Gemini checks → session paused') : '';
+    $('cam-v').innerHTML = v;
+    $('cam-p').innerHTML = payload('desk/vision/state', { ear: +ear.toFixed(2), head_pitch_deg: 6.0, perclos: +pc.toFixed(2), drowsy_int: drowsy, phone_conf: ph ? 0.82 : 0, yolo_active_int: ph ? 1 : 0, fps: ph ? 7.4 : 13.1 });
+  }
+  $('cam-o').addEventListener('input', cam); $('cam-ph').addEventListener('change', cam);
+  var camTimer = null;
+  function camStart() {
+    if (camTimer) return;
+    camTimer = setInterval(function () {
+      var ear = 0.08 + 0.24 * (+$('cam-o').value / 100);
+      samples.push(ear < 0.225 ? 1 : 0); if (samples.length > 75) samples.shift();
+      cam();
+    }, 200);
+  }
+  function camStop() { clearInterval(camTimer); camTimer = null; }
+  cam();
+
+  // Fan
+  function fan() {
+    var seated = $('f-seated').checked, drowsy = $('f-drowsy').checked, light = $('f-light').checked, t = +$('f-temp').value;
+    $('f-temp-o').textContent = t.toFixed(1) + ' °C';
+    var on = false, reason = 'OFF';
+    if (!seated) reason = 'AWAY';
+    else if (drowsy && light) { on = true; reason = 'DROWSY'; }
+    else if (t > 30) { on = true; reason = 'HEAT'; }
+    var why = { AWAY: 'nobody in the chair, so the fan stays off', DROWSY: 'you look sleepy and the light is good enough to trust the camera', HEAT: 'the room is over 30 °C', OFF: 'nothing calls for it' };
+    if (reason === 'OFF' && drowsy && !light) why.OFF = 'drowsy, but too dark to trust the camera';
+    $('fanDiagram').classList.toggle('on', on);
+    $('f-verdict').innerHTML = (on ? badge('good', 'fan ON') : badge('warn', 'fan OFF')) + '<span class="badge">' + why[reason] + '</span>';
+    $('f-payload').innerHTML = payload('desk/fan/cmd', { fan_on_int: on ? 1 : 0, reason: reason });
+  }
+  ['f-seated', 'f-drowsy', 'f-light'].forEach(function (id) { $(id).addEventListener('change', fan); });
+  $('f-temp').addEventListener('input', fan); fan();
+
+  // ---------- topic explorer ----------
+  var TOPICS = [
+    { n: '1', t: 'desk/node/posture_light', pub: 'esp', sub: ['be'], rate: 'every 1 s', qos: 'QoS 0', p: '{"chair_tilt_deg":4.2,"motion_rms":0.031,"ldr_raw":2150,"light_ok_int":1}', why: 'Chair lean, fidgeting and room light from the chair-side node.' },
+    { n: '2', t: 'desk/node/dock', pub: 'esp', sub: ['rpi', 'be'], rate: 'when it changes', qos: 'QoS 1, retained', p: '{"phone_docked_int":0}', why: 'Phone on or off the dock. The Pi only runs YOLO while the phone is off.' },
+    { n: '3', t: 'desk/gw/desk_env', pub: 'rpi', sub: ['be', 'esp'], rate: 'every 2 s', qos: 'QoS 0', p: '{"dist_cm":54.2,"seated_int":1,"too_close_int":0,"temp_c":31.1}', why: 'Distance, seated and temperature. The ESP32 also listens, so it can keep the fan off when nobody is sitting.' },
+    { n: '4', t: 'desk/vision/state', pub: 'rpi', sub: ['be'], rate: 'about every 1 s', qos: 'QoS 0', p: '{"ear":0.18,"head_pitch_deg":11.5,"perclos":0.36,"drowsy_int":1,"phone_conf":0.47,"yolo_active_int":1,"fps":7.4}', why: 'What the camera sees: eye closure, head angle, drowsiness and phone.' },
+    { n: '5', t: 'desk/ai/verify', pub: 'be', sub: ['rpi'], rate: 'on each phone check', qos: 'QoS 1', p: '{"using_phone_int":1,"object_seen":"smartphone","latency_ms":1420}', why: 'Gemini’s answer to "is this really a phone in use?"' },
+    { n: '6', t: 'desk/node/status', pub: 'esp', sub: ['be'], rate: 'on connect / drop', qos: 'QoS 1, retained (LWT)', p: '"online" / "offline"', why: 'If the ESP32 loses power, the broker posts "offline" for it automatically.' },
+    { n: '7', t: 'desk/gw/status', pub: 'rpi', sub: ['be', 'esp'], rate: 'on connect / drop', qos: 'QoS 1, retained (LWT)', p: '"online" / "offline"', why: 'Same for the Pi. The ESP32 turns the fan off if the Pi goes offline.' },
+    { n: 'C1', t: 'desk/fan/cmd', pub: 'be', sub: ['esp'], rate: 'on change + every 5 s', qos: 'QoS 1', p: '{"fan_on_int":1,"reason":"DROWSY"}', why: 'The backend tells the ESP32 to switch the fan, and why.' },
+    { n: 'C2', t: 'desk/vision/light_gate', pub: 'be', sub: ['rpi'], rate: 'when it changes', qos: 'QoS 1, retained', p: '{"light_ok_int":0}', why: 'Tells the Pi when it’s too dark to judge eyes.' }
+  ];
+  var NAME = { esp: 'ESP32', rpi: 'Raspberry Pi', be: 'Backend' };
+  var list = $('topicList');
+  TOPICS.forEach(function (tp, i) {
+    var b = document.createElement('button');
+    b.type = 'button'; b.className = 'topic-btn'; b.setAttribute('aria-pressed', 'false');
+    b.innerHTML = tp.n + ' · ' + tp.t + '<span>' + NAME[tp.pub] + ' → ' + tp.sub.map(function (s) { return NAME[s]; }).join(', ') + '</span>';
+    b.addEventListener('click', function () { pick(i); });
+    list.appendChild(b);
+  });
+  function pick(i) {
+    var tp = TOPICS[i];
+    Array.prototype.forEach.call(list.children, function (b, j) { b.setAttribute('aria-pressed', String(i === j)); });
+    ['n-esp', 'n-rpi', 'n-be', 'n-broker'].forEach(function (id) { $(id).classList.remove('hot'); });
+    ['e-esp', 'e-rpi', 'e-be'].forEach(function (id) { $(id).setAttribute('class', 'edge'); });
+    $('n-broker').classList.add('hot');
+    var involved = [tp.pub].concat(tp.sub);
+    involved.forEach(function (k) {
+      $('n-' + k).classList.add('hot');
+      var e = $('e-' + k); var isPub = k === tp.pub;
+      // e-esp / e-rpi are drawn node→broker; e-be is drawn broker→backend
+      var fwd = k === 'be' ? !isPub : isPub;
+      e.setAttribute('class', 'edge hot' + (fwd ? '' : ' rev'));
+    });
+    $('topicInfo').innerHTML =
+      '<div class="row"><span>From <b>' + NAME[tp.pub] + '</b></span><span>To <b>' + tp.sub.map(function (s) { return NAME[s]; }).join(', ') + '</b></span><span>Rate <b>' + tp.rate + '</b></span><span><b>' + tp.qos + '</b></span></div>' +
+      '<p style="margin:0">' + tp.why + '</p><pre class="payload">' + esc(tp.p) + '</pre>';
+  }
+  pick(0);
+
+  // ---------- chip links ----------
+  Array.prototype.forEach.call(document.querySelectorAll('.chip-link'), function (g) {
+    g.addEventListener('click', function () { location.hash = g.getAttribute('data-go'); });
+    g.addEventListener('keydown', function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); location.hash = g.getAttribute('data-go'); } });
+  });
+
+  // ---------- router ----------
+  var VIEWS = ['overview', 'mpu6050', 'ky018', 'ky003', 'hcsr04', 'ky001', 'camera', 'fan'];
+  function route() {
+    var h = (location.hash || '').slice(1); if (VIEWS.indexOf(h) < 0) h = 'overview';
+    Array.prototype.forEach.call(document.querySelectorAll('[data-view]'), function (v) { v.hidden = v.getAttribute('data-view') !== h; });
+    Array.prototype.forEach.call(document.querySelectorAll('#tabs a'), function (a) {
+      if (a.getAttribute('href') === '#' + h) { a.setAttribute('aria-current', 'page'); a.scrollIntoView({ block: 'nearest', inline: 'nearest' }); }
+      else a.removeAttribute('aria-current');
+    });
+    if (h === 'camera') camStart(); else camStop();
+  }
+  window.addEventListener('hashchange', function () { route(); window.scrollTo(0, 0); });
+  route();
+})();
+</script>
+</body>
+</html>
