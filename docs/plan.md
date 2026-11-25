@@ -298,11 +298,11 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] M3 RPi MQTT + service — issue #18
   - deps: M1, H6, H7, C3 · files: `gateway/mqtt_io.py`, `gateway/main.py`, `gateway/systemd/focusdesk.service`
   - check: topic 3 at 0.5±0.1 Hz; lift phone → `yolo_active_int`=1 within 1 s of `desk/node/dock` change; reboot RPi → service back and publishing within 90 s
-- [x] M4 Ingest → InfluxDB — issue #19 (done 2026-11-25 with the fake publisher; real-device run pending M2 #17, M3 #18)
+- [ ] M4 Ingest → InfluxDB — issue #19 (done 2026-11-25 with the fake publisher; real-device run pending M2 #17, M3 #18)
   - deps: M2, M3 · files: `server/backend/app/mqtt_ingest.py`, `influx_io.py`
   - check: after 5 min live, the md Flux query (with `posture_light.pitch_deg` → `chair_tilt_deg` and `slouch_int` read from `posture_state`) returns rows for every field in §1.5; influx logs contain no `field type conflict`
-  - evidence: `scripts/fake_publisher.py --duration 300 --malformed --jitter` (fake ESP32 + RPi, §1.3 payloads and rates) → backend wrote every message: posture_light 301, vision_state 301, desk_env 151 (+1 dock change → phone_docked_int 152), all with tag `session_id`; 6 malformed messages logged `skip …` and dropped, backend stayed healthy; `scripts/influx_check.py` → md Flux query returns rows, all 16 topic fields stored with the §1.5 type; influx logs 0 `field type conflict`
-  - posture_state and actuator_events have no topic: M5 (slouch, fan) and M7 (phone) write them via `influx_io.write_point`. For this check `influx_check.py --write-backend-samples` wrote one stand-in point each (`trigger_source=m4_check`) → all 21 §1.5 fields PASS. Re-run `influx_check.py` without that flag once M5 lands.
+  - partial (fake publisher, 2026-11-25): `scripts/fake_publisher.py --duration 300 --malformed --jitter` (fake ESP32 + RPi, §1.3 payloads and rates) → backend wrote every message: posture_light 301, vision_state 301, desk_env 151 (+1 dock change → phone_docked_int 152), all with tag `session_id`; 6 malformed messages logged `skip …` and dropped, backend stayed healthy; `scripts/influx_check.py` → md Flux query returns rows, all 16 topic fields stored with the §1.5 type; influx logs 0 `field type conflict`
+  - partial (stand-in points, 2026-11-25): posture_state and actuator_events have no topic: M5 (slouch, fan) and M7 (phone) write them via `influx_io.write_point`. For this check `influx_check.py --write-backend-samples` wrote one stand-in point each (`trigger_source=m4_check`) → all 21 §1.5 fields PASS. Re-run `influx_check.py` without that flag once M5 lands.
   - session_id: `sess_<UTC yyyymmdd_HHMMSS>` per backend start until M6 persists it
 - [ ] M5 Fusion + fan cmd — issue #20
   - deps: M4 · files: `server/backend/app/fusion.py`, `tests/test_fusion.py`
