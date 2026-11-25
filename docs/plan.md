@@ -226,10 +226,12 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - evidence: `idle: SDA(GPIO21)=1 SCL(GPIO47)=1`; `scan: 0x68 (29 ms)` in 18/18 scans via native USB (`tools/serial_capture.py`)
   - lessons: board 5V pin is dead when powered from the native USB port, so GY-521 VCC goes to 3V3 (LED on). Open the port with DTR/RTS low or the chip stays in reset.
   - open: confirm the run used the ≤0.8 m 4-core cable; if it used short jumpers, rerun the scanner once the chair cable is fitted (H2)
-- [ ] H2 Chair tilt + fidget (chair pod) — issue #3
+- [x] H2 Chair tilt + fidget (chair pod) — issue #3 (done 2026-11-25)
   - deps: H1 · files: `firmware/src/node/main.cpp`, `firmware/src/node/mpu.h`
-  - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = RMS over 1 s of (|a| − 1 g); mount on chair back with clip
-  - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 10 min → `chair_tilt_deg` drifts ≤1°; sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
+  - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = std dev of |a| over each 1 s window; mount on chair back with clip, GY-521 X arrow pointing straight up the backrest (upright reads ~90°, leaning back lowers it; X sideways would measure side roll instead). No per-chair setup: the same firmware works on any chair mounted this way.
+  - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 30 s → `chair_tilt_deg` drifts ≤1° (operator cut this from 10 min on 2026-11-25: chair lean is display-only and re-baselined every session, so slow clip slip is low risk); sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
+  - evidence: 20° prop → mean 20.00° (flat 1.32°, Δ 18.7°, spread 0.48°); empty chair 30 s → drift 0.07°, 0 disturbed windows; still 30 s → motion_rms 0.0022 vs fidget 30 s → 0.0808 (37× mean, 15× median); 0 I2C errors over 30k+ samples on the long cable (closes H1's open cable check)
+  - watch: during fidgeting the pod rotated (tilt down to −5°); tape or tighten the clip before the demo
 - [ ] H3 KY-018 — issue #4
   - deps: S2 · files: `firmware/src/node/main.cpp`
   - check: covered vs desk-lamp `ldr_raw` differ by >1000 counts; choose `LIGHT_OK_MIN` and write it to `firmware/src/node/config.h`

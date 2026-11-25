@@ -6,6 +6,7 @@
 #include "config.h"
 #include "fan_guard.h"
 #include "mpu.h"
+#include "posture.h"
 #include "topics.h"
 
 #if __has_include("secrets.h")
@@ -25,6 +26,31 @@ struct LinkState {
   bool gw_online = false;
 };
 LinkState link_state;
+
+PostureWindow posture;
+uint32_t i2c_errors = 0;
+uint32_t last_sample_ms = 0;
+uint32_t last_report_ms = 0;
+
+static void sample_posture(uint32_t now) {
+  if (now - last_sample_ms < MPU_SAMPLE_PERIOD_MS) return;
+  last_sample_ms = now;
+  const MpuSample s = mpu_read();
+  if (s.ok) {
+    posture.add(s.ax_g, s.ay_g, s.az_g);
+  } else {
+    i2c_errors++;
+  }
+}
+
+// H2 serial report; M2 replaces the print with the TOPIC_POSTURE_LIGHT publish
+static void report_posture(uint32_t now) {
+  if (now - last_report_ms < PUBLISH_PERIOD_MS) return;
+  last_report_ms = now;
+  Serial.printf("mpu tilt=%.2f rms=%.4f n=%u err=%lu\n", posture.mean_tilt_deg(), posture.motion_rms(),
+                posture.count(), static_cast<unsigned long>(i2c_errors));
+  posture.reset();
+}
 
 static void on_message(char* topic, byte* payload, unsigned int len) {
   // TODO(M2): parse TOPIC_FAN_CMD, TOPIC_DESK_ENV, TOPIC_GW_STATUS into link_state
@@ -48,7 +74,9 @@ void setup() {
   digitalWrite(PIN_RELAY, LOW);
   pinMode(PIN_HALL, INPUT);
   analogReadResolution(12);
-  mpu_begin();
+  if (!mpu_begin()) {
+    Serial.println("mpu begin failed");
+  }
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);
   mqtt.setBufferSize(MQTT_BUFFER_BYTES);
@@ -58,7 +86,9 @@ void setup() {
 void loop() {
   ensure_connected();
   mqtt.loop();
-  // TODO(H2, H3, H4, M2): sample MPU (chair_tilt_deg, motion_rms), LDR, Hall;
-  // publish TOPIC_POSTURE_LIGHT every PUBLISH_PERIOD_MS and TOPIC_DOCK on debounced change
+  const uint32_t now = millis();
+  sample_posture(now);
+  report_posture(now);
+  // TODO(H3, H4, M2): sample LDR and Hall; publish TOPIC_POSTURE_LIGHT and TOPIC_DOCK
   apply_fan_guard();
 }
