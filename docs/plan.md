@@ -229,7 +229,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] H2 Chair tilt + fidget (chair pod) — issue #3
   - deps: H1 · files: `firmware/src/node/main.cpp`, `firmware/src/node/mpu.h`
   - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = std dev of |a| over each 1 s window; mount on chair back with clip, GY-521 X arrow pointing straight up the backrest (upright reads ~90°, leaning back lowers it; X sideways would measure side roll instead). No per-chair setup: the same firmware works on any chair mounted this way.
-  - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 10 min → `chair_tilt_deg` drifts ≤1°; sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
+  - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 30 s → `chair_tilt_deg` drifts ≤1° (operator cut this from 10 min on 2026-11-25: chair lean is display-only and re-baselined every session, so slow clip slip is low risk); sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
 - [ ] H3 KY-018 — issue #4
   - deps: S2 · files: `firmware/src/node/main.cpp`
   - check: covered vs desk-lamp `ldr_raw` differ by >1000 counts; choose `LIGHT_OK_MIN` and write it to `firmware/src/node/config.h`
