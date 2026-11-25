@@ -27,3 +27,9 @@ cd firmware && pio run -e node -t upload && pio device monitor
 cd firmware && pio test -e native           # fan safety guard tests
 cd server/backend && pytest                 # backend tests
 ```
+
+No ESP32 or Pi publishing yet? `server/backend/scripts/fake_publisher.py` plays both devices with the §1.3 sample payloads (`--set desk_env.seated_int=0` etc. for M5 scenarios). From `server/`:
+
+```sh
+docker compose --env-file ../.env run --rm --no-deps -v "$PWD/backend:/app" backend python scripts/fake_publisher.py --host mosquitto
+```
