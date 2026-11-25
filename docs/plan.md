@@ -281,10 +281,12 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase M — MQTT, server, DB (days 3–4)
 
-- [ ] M1 Compose stack — issue #16
+- [x] M1 Compose stack — issue #16 (done 2026-11-25)
   - deps: S2 · files: `server/docker-compose.yml`, `server/mosquitto/mosquitto.conf`
   - do: `cd server && docker compose --env-file ../.env up -d` (compose reads `${...}` from `../.env`)
   - check: `docker compose ps` all `running`; `mosquitto_pub -t t -m x` seen by `mosquitto_sub -t t`; `curl :8086/health` → `"status":"pass"`
+  - evidence: fresh `down -v` + `up -d --wait` → mosquitto, influxdb, backend all `running (healthy)` (healthchecks added; backend waits for broker + influx healthy); `mosquitto_pub -t t -m x` → sub got `t x`, also via host port 1883; `curl :8086/health` → `"status":"pass"` v2.7.12; bucket `focusdesk_telemetry` created in org `focusdesk`; `curl :8000/api/health` → `{"status":"ok"}`
+  - note: run every compose command as `docker compose --env-file ../.env ...` from `server/`, or `${INFLUX_*}` resolve blank (warnings only once the influx volume is set up)
 - [ ] M2 ESP32 MQTT — issue #17
   - deps: M1, H2, H3, H4, H5 · files: `firmware/src/node/main.cpp`, `firmware/lib/fan_guard/*`, `firmware/test/test_fan_guard/test_main.cpp`
   - do: publish topics 1, 2, 6 (LWT); subscribe 3, 7, C1; implement local guard §1.4 in `lib/fan_guard` as a pure function of (cmd, cmd_age, seated, seated_age, gw_online, mqtt_connected)
