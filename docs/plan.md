@@ -228,7 +228,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - open: confirm the run used the ≤0.8 m 4-core cable; if it used short jumpers, rerun the scanner once the chair cable is fitted (H2)
 - [ ] H2 Chair tilt + fidget (chair pod) — issue #3
   - deps: H1 · files: `firmware/src/node/main.cpp`, `firmware/src/node/mpu.h`
-  - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = RMS over 1 s of (|a| − 1 g); mount on chair back with clip
+  - do: wake 0x6B←0x00; burst read 0x3B ×6; `chair_tilt_deg = atan2(ax, sqrt(ay²+az²))·180/π`; `motion_rms` = std dev of |a| over each 1 s window; mount on chair back with clip
   - check: pod tilted 20° on the bench (phone inclinometer) → reading within ±3°; empty chair 10 min → `chair_tilt_deg` drifts ≤1°; sitting still vs fidgeting 30 s each → mean `motion_rms` differs ≥3×; I2C error counter = 0
 - [ ] H3 KY-018 — issue #4
   - deps: S2 · files: `firmware/src/node/main.cpp`

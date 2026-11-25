@@ -25,6 +25,12 @@ void test_still_sensor_has_no_motion() {
   TEST_ASSERT_FLOAT_WITHIN(0.01f, 10.0f, w.mean_tilt_deg());
 }
 
+void test_still_sensor_with_calibration_error_has_no_motion() {
+  PostureWindow w;
+  for (int i = 0; i < 50; i++) w.add(sinf(rad(20)) * 1.03f, 0, cosf(rad(20)) * 1.03f);
+  TEST_ASSERT_FLOAT_WITHIN(1e-3f, 0.0f, w.motion_rms());
+}
+
 void test_shaking_sensor_has_motion() {
   PostureWindow w;
   for (int i = 0; i < 50; i++) w.add(0, 0, i % 2 ? 1.2f : 0.8f);
@@ -45,6 +51,7 @@ int main() {
   RUN_TEST(test_twenty_degree_tilt);
   RUN_TEST(test_negative_tilt);
   RUN_TEST(test_still_sensor_has_no_motion);
+  RUN_TEST(test_still_sensor_with_calibration_error_has_no_motion);
   RUN_TEST(test_shaking_sensor_has_motion);
   RUN_TEST(test_reset_clears_window);
   return UNITY_END();

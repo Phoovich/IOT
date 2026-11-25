@@ -26,14 +26,25 @@ def main() -> None:
     s.dtr = False
     s.rts = False
     s.open()
+    s.reset_input_buffer()  # drop lines queued before this capture started
     rows = []
+    buf = b""
     end = time.time() + args.seconds
     while time.time() < end:
-        m = LINE.search(s.readline().decode(errors="replace"))
-        if m:
-            rows.append((float(m[1]), float(m[2]), int(m[3]), int(m[4])))
+        try:
+            buf += s.read(256)
+        except serial.SerialException:  # cable jostled, or another program (pio device monitor) opened the port
+            s.close()
+            time.sleep(1)
+            s.open()
+            continue
+        *lines, buf = buf.split(b"\n")
+        for line in lines:
+            m = LINE.search(line.decode(errors="replace"))
+            if m:
+                rows.append((float(m[1]), float(m[2]), int(m[3]), int(m[4])))
     if not rows:
-        raise SystemExit("no `mpu ...` lines received")
+        raise SystemExit(f"no `mpu ...` lines received; is another program reading {port}? check: lsof {port}")
 
     tilt = [r[0] for r in rows]
     rms = [r[1] for r in rows]
