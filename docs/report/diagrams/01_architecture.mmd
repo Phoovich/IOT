@@ -1,13 +1,13 @@
 flowchart LR
-  subgraph NODE["MCU-03 ESP32 (โต๊ะ/เก้าอี้, USB 5V)"]
+  subgraph NODE["MCU-03 ESP32-S3 (โต๊ะ/เก้าอี้, USB 5V)"]
     MPU["MPU6050 chair-back pod<br/>tilt + fidget<br/>I2C 0x68, 0.8 m"]
-    LDR["KY-018 LDR<br/>GPIO34 ADC1"]
+    LDR["KY-018 LDR<br/>GPIO4 ADC1"]
     HALL["KY-003 Hall<br/>phone dock + magnet"]
-    RLY["KY-019 Relay<br/>GPIO25"]
+    RLY["KY-019 Relay<br/>GPIO5"]
   end
   FAN["5V USB Fan<br/>(needs purchase)"]
   RAIL["5V/2A charger<br/>common GND"]
-  subgraph GW["MCU-01 Raspberry Pi 4"]
+  subgraph GW["MCU-01 Raspberry Pi 5"]
     CAM["CAM-01 webcam<br/>+15°, 28 cm stand"]
     US["HC-SR04: seated +<br/>slouch distance"]
     TMP["KY-001 DS18B20<br/>BCM4 1-Wire"]

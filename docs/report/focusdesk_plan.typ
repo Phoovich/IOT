@@ -110,7 +110,7 @@
 
 == FocusDesk คืออะไร
 
-FocusDesk คือโต๊ะอ่านหนังสือที่คอยดูผู้เรียนสามเรื่อง ได้แก่ อาการง่วง การนั่งหลังค่อม และการหยิบมือถือขึ้นมาเล่น กล้องบน Raspberry Pi 4 วัดการหลับตา (EAR, PERCLOS) และมุมก้มศีรษะ เพื่อแยก "ก้มอ่านหนังสือ" ออกจาก "หลับใน" การนั่งหลังค่อมดูจากระยะที่ `HC-SR04` วัดได้ร่วมกับมุมก้มศีรษะ ส่วน ESP32 วัดการเอนพนักเก้าอี้ การขยับตัว ความสว่าง และสถานะแท่นวางมือถือ เมื่อผู้เรียนง่วงหรือห้องร้อนเกิน 30 °C ระบบเปิดพัดลมผ่าน relay และปิดทันทีเมื่อผู้เรียนลุกจากโต๊ะ ข้อมูลทั้งหมดวิ่งผ่าน MQTT เข้า backend บนโน้ตบุ๊ก เก็บลง InfluxDB และแสดงบน web dashboard ทั้งแบบสดและย้อนหลัง ภาพที่ YOLO ไม่แน่ใจจะถูกครอปและเบลอใบหน้าก่อนส่งให้ Gemini ตรวจซ้ำ
+FocusDesk คือโต๊ะอ่านหนังสือที่คอยดูผู้เรียนสามเรื่อง ได้แก่ อาการง่วง การนั่งหลังค่อม และการหยิบมือถือขึ้นมาเล่น กล้องบน Raspberry Pi 5 วัดการหลับตา (EAR, PERCLOS) และมุมก้มศีรษะ เพื่อแยก "ก้มอ่านหนังสือ" ออกจาก "หลับใน" การนั่งหลังค่อมดูจากระยะที่ `HC-SR04` วัดได้ร่วมกับมุมก้มศีรษะ ส่วน ESP32 วัดการเอนพนักเก้าอี้ การขยับตัว ความสว่าง และสถานะแท่นวางมือถือ เมื่อผู้เรียนง่วงหรือห้องร้อนเกิน 30 °C ระบบเปิดพัดลมผ่าน relay และปิดทันทีเมื่อผู้เรียนลุกจากโต๊ะ ข้อมูลทั้งหมดวิ่งผ่าน MQTT เข้า backend บนโน้ตบุ๊ก เก็บลง InfluxDB และแสดงบน web dashboard ทั้งแบบสดและย้อนหลัง ภาพที่ YOLO ไม่แน่ใจจะถูกครอปและเบลอใบหน้าก่อนส่งให้ Gemini ตรวจซ้ำ
 
 == เอกสารนี้ใช้อย่างไร
 
@@ -136,13 +136,15 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
     [*\#*], [*md เขียนว่า*], [*แผนนี้ใช้ (ตาม xlsx)*], [*ผลที่ตามมา*],
     [X1], [`MPU6050` ในพ็อดไร้สายหนีบปกเสื้อ สาย 5 cm, 100 kHz, power bank], [พ็อดหนีบพนักเก้าอี้ สาย 4 แกนตีเกลียว ≤ 0.8 m, 50 kHz, ESP32 วางบนโต๊ะเลี้ยงด้วย USB], [พนักเก้าอี้แบบตายตัวไม่ขยับเมื่อก้มตัวไปข้างหน้า จึงตรวจหลังค่อมจากระยะ HC-SR04 + head pitch แทน (แบบ A, @sec-slouch) ส่วน `MPU6050` วัดการเอนพนักและการขยับตัว ต้องเดินสายให้ไม่เกี่ยวเวลาลุก],
     [X2], [แท่นมือถือ `KY-032` IR บน RPi `BCM17`], [`KY-003` Hall บน ESP32 `GPIO18` + แม่เหล็กหลังเคส], [สัญญาณปลุก YOLO ต้องข้าม MQTT (topic `desk/node/dock`) ช้าลงราว 50–300 ms (ประมาณ)],
-    [X3], [`KY-019` บน RPi `BCM25`, ตัดพัดลมแบบ local บน RPi], [`KY-019` บน ESP32 `GPIO25`], [ESP32 ต้อง subscribe สถานะการนั่งจาก RPi และตัดพัดลมเองเมื่อข้อมูลเก่ากว่า 15 s],
+    [X3], [`KY-019` บน RPi `BCM25`, ตัดพัดลมแบบ local บน RPi], [`KY-019` บน ESP32 `GPIO5`], [ESP32 ต้อง subscribe สถานะการนั่งจาก RPi และตัดพัดลมเองเมื่อข้อมูลเก่ากว่า 15 s],
     [X4], [DHT11 → `KY-001` บน RPi `BCM4`], [DHT11 หมด, `KY-001` ไม่อยู่ใน xlsx แต่ทีมมีแล้ว], [ใช้ตาม md: `KY-001` บน RPi `BCM4` ผ่าน kernel `w1-gpio` ไม่ต้องมีทางสำรอง],
-    [X5], [sensor 5 ชนิด (มี `KY-032`, `KY-001`)], [`MPU6050`, `KY-018`, `KY-003`, `HC-SR04`, `KY-001`], [ยังครบ 5 ชนิด แต่ RPi เหลือ sensor 2 ตัว + กล้อง (md มี 3) ต้องเช็กว่าเกณฑ์กำหนดจำนวน sensor ต่อบอร์ดหรือไม่],
+    [X5], [sensor 5 ชนิด (มี `KY-032`, `KY-001`)], [`MPU6050`, `KY-018`, `KY-003`, `HC-SR04`, `KY-001`], [ยังครบ 5 ชนิด แต่ RPi เหลือ sensor 2 ตัว + กล้อง (md มี 3) ผ่านเกณฑ์ข้อ 1 และ 4 พอดี (@tbl-rubric)],
     [X6], [ประเมิน 60 คลิป (ง่วง/ปกติ/ก้มอ่าน อย่างละ 20) และภาพมือถือ 60–80 เฟรม], [160 คลิป (4 คน × (ง่วง 20 + ปกติ 20)) และภาพมือถือ 200 เฟรม], [คลิปก้มอ่านหนังสือไม่อยู่ใน xlsx เก็บไว้เป็นขั้นบังคับ E2b (ทีมยืนยันแล้ว) เพราะเป็นหลักฐานเดียวของ head-pitch compensation],
     [X7], [ทีม 6 คน], [xlsx คิดคลิปจาก 4 คน], [โควตาคลิปตาม xlsx],
     [X8], [MQTT 6 data/LWT + 2 cmd], [เพิ่ม `desk/node/dock`; ESP32 subscribe `desk_env`, `gw/status`, `fan/cmd`], [backend แปลง dock เป็น `desk_env.phone_docked_int` schema ฐานข้อมูลและ dashboard จึงไม่ต้องเปลี่ยน],
     [X9], [software มี DHT11 library], [ตัดออก ใช้ kernel `w1-gpio` อ่าน `KY-001`], [ไม่มี dependency เพิ่ม],
+    [X10], [Raspberry Pi 4 4GB], [Raspberry Pi 5 8GB (บอร์ดที่ทีมมีจริง)], [CPU เร็วขึ้น FPS น่าจะสูงกว่าที่ xlsx คาด; 1-Wire ใช้ `w1-gpio-pi5`; ไฟ 3 A จำกัด USB รวม 600 mA],
+    [X11], [ESP32 DevKit V1 (`GPIO22`/`25`/`34`)], [ESP32-S3-N16R8 (บอร์ดที่ทีมมีจริง)], [S3 ไม่มี `GPIO22`/`25`/`34` และ PSRAM ใช้ `GPIO26`–`37` จึงย้าย SCL→`47`, LDR→`4`, relay→`5`],
   ),
   caption: [การเปลี่ยนแปลงจากแบบใน md ทั้งหมด],
 ) <tbl-changes>
@@ -171,13 +173,13 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 // ============================================================
 
 #keep[
-ระบบมีสามเครื่อง ตาม @fig-arch ESP32 อยู่ข้างเก้าอี้ RPi 4 อยู่บนฐานโต๊ะพร้อมกล้อง และโน้ตบุ๊กรัน Docker stack กล่องสีเหลืองคือของที่ต้องซื้อ
+ระบบมีสามเครื่อง ตาม @fig-arch ESP32 อยู่ข้างเก้าอี้ RPi 5 อยู่บนฐานโต๊ะพร้อมกล้อง และโน้ตบุ๊กรัน Docker stack กล่องสีเหลืองคือของที่ต้องซื้อ
 
 #fig("diagrams/01_architecture.png", [สถาปัตยกรรมระบบหลังปรับตาม xlsx], w: 100%) <fig-arch>
 ]
 
-- *MCU-03 ESP32 DevKit V1*: อ่าน `MPU6050` (การเอนพนักเก้าอี้และการขยับตัว), `KY-018` (แสง), `KY-003` (แท่นมือถือ) และคุม `KY-019` relay ของพัดลม ใช้ไฟ USB 5 V
-- *MCU-01 Raspberry Pi 4*: รันกล้อง MediaPipe และ YOLOv8n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
+- *MCU-03 ESP32-S3-N16R8*: อ่าน `MPU6050` (การเอนพนักเก้าอี้และการขยับตัว), `KY-018` (แสง), `KY-003` (แท่นมือถือ) และคุม `KY-019` relay ของพัดลม ใช้ไฟ USB 5 V
+- *MCU-01 Raspberry Pi 5*: รันกล้อง MediaPipe และ YOLOv8n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
 - *โน้ตบุ๊ก*: Mosquitto, FastAPI backend (fusion + SQLite), InfluxDB v2 และ web dashboard ทั้งหมดอยู่บน phone hotspot 2.4 GHz เพราะ ESP32 ใช้ได้แค่ 2.4 GHz
 
 // ============================================================
@@ -187,23 +189,25 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 #keep[
 @fig-wiring แสดงการต่อสายทั้งสองบอร์ด และ @tbl-pins สรุปขาที่โค้ดต้องใช้
 
-#fig("diagrams/02_wiring.png", [การต่อสาย ESP32 และ Raspberry Pi 4], w: 78%) <fig-wiring>
+#fig("diagrams/02_wiring.png", [การต่อสาย ESP32 และ Raspberry Pi 5], w: 78%) <fig-wiring>
 ]
 
 #figure(
   table(
     columns: (auto, auto, 1fr, 1.2fr),
     [*อุปกรณ์*], [*บอร์ด*], [*ขา*], [*หมายเหตุ*],
-    [`MPU6050`], [ESP32], [SDA `GPIO21`, SCL `GPIO22`, VIN 5 V], [I2C `0x68`, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, สาย ≤ 0.8 m],
-    [`KY-018`], [ESP32], [AO `GPIO34` (ADC1), 3.3 V], [12-bit],
+    [`MPU6050`], [ESP32], [SDA `GPIO21`, SCL `GPIO47`, VCC จากขา 5 V], [I2C `0x68`, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, สาย ≤ 0.8 m],
+    [`KY-018`], [ESP32], [AO `GPIO4` (ADC1), 3.3 V], [12-bit],
     [`KY-003`], [ESP32], [S `GPIO18`, 3.3 V], [active-LOW, debounce 300 ms],
-    [`KY-019`], [ESP32], [S `GPIO25`, VCC/GND จากหัวชาร์จ 5 V/2 A], [GND ร่วมกับ ESP32, พัดลมผ่าน COM–NO],
+    [`KY-019`], [ESP32], [S `GPIO5`, VCC/GND จากหัวชาร์จ 5 V/2 A], [GND ร่วมกับ ESP32, พัดลมผ่าน COM–NO],
     [`HC-SR04`], [RPi], [5 V pin 2, Trig `BCM23`, Echo `BCM24`], [Echo ผ่าน 1 kΩ อนุกรม + 1.8 kΩ ลง GND],
-    [`KY-001`], [RPi], [DQ `BCM4`, 3.3 V], [`dtoverlay=w1-gpio,gpiopin=4`],
+    [`KY-001`], [RPi], [DQ `BCM4`, 3.3 V], [`dtoverlay=w1-gpio-pi5,gpiopin=4`],
     [`CAM-01`], [RPi], [USB (หรือ CSI)], [640×480, เงย +15°],
   ),
   caption: [ตารางขา (pin map)],
 ) <tbl-pins>
+
+*ขาที่ห้ามใช้บน ESP32-S3-N16R8*: `GPIO19`/`20` (USB), `GPIO26`–`37` (flash + octal PSRAM), `GPIO0`/`3`/`45`/`46` (strapping) และ `GPIO43`/`44` (UART0) ขาที่เลือกไว้ทั้งหมดอยู่นอกกลุ่มนี้ และ LDR ต้องอยู่บน ADC1 (`GPIO1`–`10`) เพราะ ADC2 ใช้ไม่ได้ขณะเปิด Wi-Fi
 
 *แรงดันขา Echo*: HC-SR04 ส่ง Echo ที่ 5 V แต่ GPIO ของ RPi ทนได้ 3.3 V divider ให้แรงดัน
 
@@ -211,7 +215,7 @@ $ V_"out" = 5 "V" times (1.8 "k"Omega) / (1 "k"Omega + 1.8 "k"Omega) = 3.21 "V" 
 
 ขั้น H6 ในแผนบังคับให้วัดค่านี้ด้วยมัลติมิเตอร์ก่อนต่อเข้า `BCM24`
 
-*อุณหภูมิจาก `KY-001`*: เปิด `dtoverlay=w1-gpio,gpiopin=4` ใน `/boot/firmware/config.txt` แล้วอ่าน `/sys/bus/w1/devices/28-*/temperature` (หน่วย m°C) ทุก 3 s ใน thread แยก kernel driver จัดการ timing เอง จึงไม่เกิด checksum error แบบ DHT11 ตอน CPU ทำงานหนัก ควรวาง sensor ห่างจาก RPi และพัดลม
+*อุณหภูมิจาก `KY-001`*: เปิด `dtoverlay=w1-gpio-pi5,gpiopin=4` ใน `/boot/firmware/config.txt` แล้วอ่าน `/sys/bus/w1/devices/28-*/temperature` (หน่วย m°C) ทุก 3 s ใน thread แยก kernel driver จัดการ timing เอง จึงไม่เกิด checksum error แบบ DHT11 ตอน CPU ทำงานหนัก ควรวาง sensor ห่างจาก RPi และพัดลม
 
 // ============================================================
 = MQTT และการไหลของข้อมูล
@@ -279,10 +283,10 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
   table(
     columns: (auto, 1.3fr, 1fr),
     [*ชั้น*], [*เลือกใช้*], [*เหตุผล*],
-    [ESP32 build], [PlatformIO, `espressif32`, `esp32doit-devkit-v1`, framework Arduino, envs `node` / `i2c_scanner` / `native`], [ทีมเลือก; project เดียวมีทั้ง firmware จริง ตัว scan I2C และ unit test],
+    [ESP32 build], [PlatformIO, `espressif32`, `esp32-s3-devkitc-1` (16 MB flash, PSRAM `qio_opi`), framework Arduino, envs `node` / `i2c_scanner` / `native`], [ทีมเลือก; project เดียวมีทั้ง firmware จริง ตัว scan I2C และ unit test],
     [ESP32 libs], [`PubSubClient`, `ArduinoJson` v7, `Wire.h` อ่าน register ตรง], [`MPU6050` ใช้แค่ 2 register library เพิ่มไม่ได้ช่วย],
     [ESP32 test], [`pio test -e native` (Unity) กับ `lib/fan_guard`], [guard พัดลมคือกฎความปลอดภัยข้อเดียว ทดสอบบนโน้ตบุ๊กได้],
-    [RPi], [Raspberry Pi OS Bookworm 64-bit Lite, Python 3.11 venv], [headless ประหยัด RAM ให้ MediaPipe],
+    [RPi], [Raspberry Pi OS (Debian 13 trixie) ที่ติดตั้งแล้ว, Python 3.13 venv], [ใช้ของเดิม ไม่ต้อง flash ใหม่; `RPi.GPIO` ใช้กับ Pi 5 ไม่ได้],
     [RPi libs], [`opencv-python-headless`, `mediapipe`, `ncnn`, `gpiozero` + `lgpio`, `paho-mqtt` 2, `httpx`], [`DistanceSensor` ของ gpiozero ตั้ง `max_distance=2` จำกัดเวลารอ Echo ลูปจึงไม่ค้าง],
     [YOLO], [`ultralytics` บนโน้ตบุ๊ก export เป็น NCNN `imgsz=320` แล้ว copy ไป RPi], [ไม่ต้องลง PyTorch บน Pi],
     [Server], [Docker Compose: `eclipse-mosquitto:2`, `influxdb:2.7`, backend Python 3.12], [ตาม md],
@@ -339,9 +343,9 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
 #figure(
   table(columns: (auto, 1fr, 1.5fr),
     [*ขั้น*], [*ทำอะไร*], [*เกณฑ์ผ่าน*],
-    [S1], [ติ๊กช่อง "Have it?" ใน xlsx ทุกแถวที่ไม่เหลือง], [ติ๊กครบ แถวที่ขาดถูกย้ายไปตารางของที่ต้องซื้อพร้อมทางสำรอง],
+    [S1], [ยืนยันว่ามีของทุกแถวที่ไม่เหลืองใน xlsx (บอกในแชตได้ ไม่ต้องติ๊กไฟล์)], [ได้คำยืนยัน; ของที่ขาดถูกย้ายไปตารางของที่ต้องซื้อพร้อมทางสำรอง],
     [S2], [สร้างโครง repo, `.gitignore`, `.env.example`], [`git check-ignore .env` exit 0],
-    [S3], [เปิด hotspot 2.4 GHz, flash RPi OS], [`ping` RPi ไม่หาย 0%, `ssh ... uname -m` ได้ `aarch64`],
+    [S3 ✓], [hotspot `Phoovich` (iPhone) + Pi 5 `cedt-pi` ที่ตั้งไว้แล้ว], [ผ่านแล้ว 25 พ.ย.: ping 0% loss, `aarch64`; ก่อน M2 เปิด Maximize Compatibility ให้ ESP32 ใช้ 2.4 GHz],
     [S4 #buy], [ซื้อพัดลม, โฟมบอร์ด A3], [ได้ของ หรือเลือกทางสำรองแต่ละชิ้นแล้ว],
   ),
   caption: [Phase S — เตรียมงาน (วันที่ 1)],
@@ -352,7 +356,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
     [*ขั้น*], [*ทำอะไร*], [*เกณฑ์ผ่าน*],
     [H1], [I2C scanner ผ่านสาย 0.8 m ที่ 50 kHz], [`pio run -e i2c_scanner` สำเร็จ; serial เห็น `0x68` 10/10 ครั้ง],
     [H2], [การเอนพนัก + การขยับตัว ติดพ็อดที่พนักเก้าอี้], [เอียงพ็อด 20° บนโต๊ะอ่านได้ ±3°; เก้าอี้ว่าง 10 นาทีค่าเลื่อน ≤ 1°; นั่งนิ่ง vs ขยับตัว `motion_rms` ต่างกัน ≥ 3 เท่า; I2C error = 0],
-    [H3], [`KY-018` บน `GPIO34`], [ปิดมือ vs เปิดโคมไฟ ต่างกัน > 1000 counts],
+    [H3], [`KY-018` บน `GPIO4`], [ปิดมือ vs เปิดโคมไฟ ต่างกัน > 1000 counts],
     [H4], [`KY-003` + แม่เหล็ก + แท่นมือถือ], [วาง/ยก 20 รอบ ได้ transition ครบ 40 ครั้ง ไม่สั่น],
     [H5 #buy], [`KY-019` + ไฟพัดลมแยก], [HIGH พัดลมหมุน LOW หยุด; toggle 50 ครั้ง ESP32 ไม่ reset (fallback: relay คลิก + LED)],
     [H6 ‡], [`HC-SR04` + divider], [วัด divider ≤ 3.3 V ก่อนต่อ; 30/60/100 cm คลาดไม่เกิน ±3 cm; ไม่มีเป้า 1000 ครั้งไม่ค้าง],
@@ -445,7 +449,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
 = สรุป
 // ============================================================
 
-แผนนี้สร้าง FocusDesk จากอุปกรณ์ที่ทีมมีจริงตาม xlsx โดยไม่ใช้ `KY-015` มีการเปลี่ยนจาก md 9 จุด จุดใหญ่คือแท่นมือถือใช้ `KY-003` + แม่เหล็ก, relay อยู่บน ESP32 พร้อม guard ตัดพัดลมเอง และหลังค่อมดูจาก `HC-SR04` + มุมก้มศีรษะ โดย `MPU6050` ติดพนักเก้าอี้วัดการเอนและการขยับตัว `KY-001` ใช้ตาม md เพราะทีมมีแล้ว ของที่ต้องซื้อเหลือสองชิ้น (พัดลม โฟมบอร์ด) และทุกชิ้นมีทางสำรองที่ใช้ของที่มีอยู่ แผนมี 38 ขั้นใน 8 phase และทุกเกณฑ์ใน @tbl-rubric มีขั้นที่รับผิดชอบ แต่ละขั้นจบด้วยเกณฑ์ที่วัดได้ว่าผ่านหรือไม่ผ่าน
+แผนนี้สร้าง FocusDesk จากอุปกรณ์ที่ทีมมีจริงตาม xlsx โดยไม่ใช้ `KY-015` มีการเปลี่ยนจาก md 11 จุด จุดใหญ่คือแท่นมือถือใช้ `KY-003` + แม่เหล็ก, relay อยู่บน ESP32 พร้อม guard ตัดพัดลมเอง และหลังค่อมดูจาก `HC-SR04` + มุมก้มศีรษะ โดย `MPU6050` ติดพนักเก้าอี้วัดการเอนและการขยับตัว `KY-001` ใช้ตาม md เพราะทีมมีแล้ว ของที่ต้องซื้อเหลือสองชิ้น (พัดลม โฟมบอร์ด) และทุกชิ้นมีทางสำรองที่ใช้ของที่มีอยู่ แผนมี 38 ขั้นใน 8 phase และทุกเกณฑ์ใน @tbl-rubric มีขั้นที่รับผิดชอบ แต่ละขั้นจบด้วยเกณฑ์ที่วัดได้ว่าผ่านหรือไม่ผ่าน
 
 #v(1em)
 #text(size: 10pt, fill: luma(90))[*อ้างอิง:* `IoT_Project_Metric_2026_1` (Term Project Criteria) · `idea_b_v2_focusdesk.md` · `FocusDesk_Parts_List.xlsx` (sheet Hardware, Software & Services, Evaluation Data) · `docs/plan.md`]

@@ -4,10 +4,10 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
-User=pi
-WorkingDirectory=/home/pi/IOT/gateway
-EnvironmentFile=/home/pi/IOT/.env
-ExecStart=/home/pi/IOT/gateway/.venv/bin/python main.py
+User=asanee
+WorkingDirectory=/home/asanee/IOT/gateway
+EnvironmentFile=/home/asanee/IOT/.env
+ExecStart=/home/asanee/IOT/gateway/.venv/bin/python main.py
 Restart=always
 RestartSec=3
 

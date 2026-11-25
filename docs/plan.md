@@ -47,8 +47,8 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 | id | board | location | power |
 |---|---|---|---|
-| MCU-03 | ESP32 DevKit V1 | desk, next to chair | 5 V USB |
-| MCU-01 | Raspberry Pi 4 4GB | desk base, camera stand | 5 V/3 A USB-C |
+| MCU-03 | ESP32-S3-N16R8 dev board (actual hardware; md and xlsx say ESP32 DevKit V1) | desk, next to chair | 5 V USB, plug into the `COM`/UART USB-C port |
+| MCU-01 | Raspberry Pi 5 8GB (actual hardware; md and xlsx say Pi 4) | desk base, camera stand | 5 V/3 A USB-C (Pi 5 then caps USB at 600 mA total; webcam fits) |
 | HOST | laptop | same hotspot | wall |
 | FAN-RAIL | separate 5 V/2 A USB charger | desk | wall; GND tied to ESP32 GND |
 
@@ -56,12 +56,12 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 | part | board | pins | notes |
 |---|---|---|---|
-| MPU6050 / GY-521 | ESP32 | SDA=GPIO21, SCL=GPIO22, VIN=5V, GND | I2C 0x68, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, 4-core twisted cable ≤0.8 m to chair-back clip pod; measures backrest tilt + fidget motion only (slouch comes from §1.4b) |
-| KY-018 LDR | ESP32 | AO=GPIO34 (ADC1), VCC=3.3V | 12-bit |
-| KY-003 Hall | ESP32 | S=GPIO18, VCC=3.3V | under phone dock; magnet on phone case; active-LOW, 300 ms debounce |
-| KY-019 relay | ESP32 | S=GPIO25, VCC=5V from FAN-RAIL, GND common | COM–NO switches fan + |
+| MPU6050 / GY-521 | ESP32-S3 | SDA=GPIO21, SCL=GPIO47, VCC=5V pin, GND | I2C 0x68, `Wire.setClock(50000)`, `Wire.setTimeOut(50)`, 4-core twisted cable ≤0.8 m to chair-back clip pod; measures backrest tilt + fidget motion only (slouch comes from §1.4b) |
+| KY-018 LDR | ESP32-S3 | AO=GPIO4 (ADC1_CH3), VCC=3.3V | 12-bit |
+| KY-003 Hall | ESP32-S3 | S=GPIO18, VCC=3.3V | under phone dock; magnet on phone case; active-LOW, 300 ms debounce |
+| KY-019 relay | ESP32-S3 | S=GPIO5, VCC=5V from FAN-RAIL, GND common | COM–NO switches fan + |
 | HC-SR04 | RPi | VCC=5V(pin2), Trig=BCM23, Echo=BCM24 via 1 kΩ (series) / 1.8 kΩ (to GND) | Echo node = 3.21 V; 30 ms timeout; on top of 28 cm stand |
-| KY-001 DS18B20 (owned, not in xlsx) | RPi | DQ=BCM4, VCC=3.3V | `dtoverlay=w1-gpio,gpiopin=4`; read `/sys/bus/w1/devices/28-*/temperature` every 3 s in a thread |
+| KY-001 DS18B20 (owned, not in xlsx) | RPi | DQ=BCM4, VCC=3.3V | `dtoverlay=w1-gpio-pi5,gpiopin=4` (Pi 5 overlay, present in `/boot/firmware/overlays`); read `/sys/bus/w1/devices/28-*/temperature` every 3 s in a thread |
 | CAM-01 | RPi | USB (or CSI if RPi Cam V2) | 640×480, tilted +15° |
 
 ### 1.3 MQTT (Mosquitto on HOST:1883)
@@ -147,12 +147,12 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 
 | layer | pick | why / note |
 |---|---|---|
-| ESP32 build | PlatformIO (`platform = espressif32`, `board = esp32doit-devkit-v1`, `framework = arduino`), VS Code extension or `pio` CLI | operator choice; one `platformio.ini` with envs `node`, `i2c_scanner`, `native` |
+| ESP32 build | PlatformIO (`platform = espressif32`, `board = esp32-s3-devkitc-1`, 16 MB flash, `qio_opi` PSRAM, `framework = arduino`), VS Code extension or `pio` CLI | operator choice; one `platformio.ini` with envs `node`, `i2c_scanner`, `native` |
 | ESP32 libs | `knolleary/PubSubClient` (MQTT + LWT), `bblanchon/ArduinoJson@^7`, `Wire.h` raw register reads for MPU6050 | the MPU6050 reads are 2 registers; a driver lib adds nothing. Set `MQTT_MAX_PACKET_SIZE` ≥ 512 |
 | ESP32 tests | `pio test -e native` (Unity) on `lib/fan_guard` | the fan guard is the one safety rule; test it on the laptop without hardware |
-| RPi OS | Raspberry Pi OS Bookworm 64-bit Lite + SSH | headless; frees RAM for MediaPipe |
-| RPi Python | Python 3.11 (Bookworm system) in `python3 -m venv --system-site-packages .venv` | system site-packages gives `picamera2` if RPi Cam V2 is used |
-| RPi libs | `opencv-python-headless`, `mediapipe`, `ncnn` (python) for YOLO inference, `gpiozero` + `lgpio` (HC-SR04 via `DistanceSensor(echo=24, trigger=23, max_distance=2)`), `paho-mqtt>=2`, `httpx` | gpiozero on lgpio is Bookworm's default GPIO stack; `max_distance` bounds the echo wait so the loop never hangs |
+| RPi OS | already installed: Raspberry Pi OS on Debian 13 trixie, aarch64; SSH alias `cedt-pi`, user `asanee` | keep as is; do not reflash |
+| RPi Python | Python 3.13 (system) in `python3 -m venv --system-site-packages .venv`; mediapipe has an aarch64 `py3-none` wheel (checked 2026-11-25) | system site-packages gives `picamera2` if RPi Cam V2 is used |
+| RPi libs | `opencv-python-headless`, `mediapipe`, `ncnn` (python) for YOLO inference, `gpiozero` + `lgpio` (already importable system-wide; never `RPi.GPIO`, which does not work on Pi 5) (HC-SR04 via `DistanceSensor(echo=24, trigger=23, max_distance=2)`), `paho-mqtt>=2`, `httpx` | gpiozero on lgpio is Bookworm's default GPIO stack; `max_distance` bounds the echo wait so the loop never hangs |
 | YOLO export | `ultralytics` on the laptop only: `yolo export model=yolov8n.pt format=ncnn imgsz=320`, copy folder to RPi | keeps torch off the Pi |
 | RPi service | systemd unit `focusdesk.service`, `Restart=always` | survives reboot (M3 check) |
 | broker | `eclipse-mosquitto:2` with a `mosquitto.conf` listener 1883, `allow_anonymous true` (LAN demo only) | md choice; note the trade-off in the report |
@@ -172,7 +172,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 |---|---|---|---|
 | X1 | MPU6050 in wireless collar pod, 5 cm I2C, 100 kHz, power bank | chair-back clip pod, 4-core twisted cable ≤0.8 m, 50 kHz; ESP32 on desk via USB | a fixed backrest does not move when the user hunches forward, so forward slouch comes from HC-SR04 distance drop + camera head pitch (§1.4b, option A); MPU6050 measures backrest tilt + fidget motion; cable can snag when user stands (route along chair leg, strain-relief tape) |
 | X2 | phone dock = KY-032 IR on RPi BCM17, no magnet | KY-003 Hall on ESP32 GPIO18 + magnet on phone case | YOLO gate crosses MQTT (topic 2, retained); +~50–300 ms latency; RPi must subscribe |
-| X3 | KY-019 relay on RPi BCM25; local override on RPi | KY-019 on ESP32 GPIO25 | seated state reaches relay over MQTT; ESP32 local guard §1.4 replaces RPi local override; FAN-RAIL GND tied to ESP32, not RPi |
+| X3 | KY-019 relay on RPi BCM25; local override on RPi | KY-019 on ESP32 GPIO5 | seated state reaches relay over MQTT; ESP32 local guard §1.4 replaces RPi local override; FAN-RAIL GND tied to ESP32, not RPi |
 | X4 | DHT11 → KY-001 DS18B20 on RPi BCM4 | xlsx has DHT11 (yellow, out of stock); KY-001 not in xlsx but owned (operator, 2026-11-25) | md design kept as is: DS18B20 on RPi BCM4 via kernel `w1-gpio`; no fallback needed |
 | X5 | 5 sensors: MPU6050, KY-018, HC-SR04, KY-032, KY-001 | MPU6050, KY-018, KY-003, HC-SR04, KY-001 | still 5 sensor types; node has 3, RPi has 2 + camera (md had 3 on RPi); meets rubric #1 and #4 with zero slack (§0.1) |
 | X6 | eval: 60 clips (20 drowsy/20 normal/20 reading-down), 60–80 phone frames | 160 clips (4 members × (20 drowsy + 20 normal)), 200 phone frames | reading-down hard negatives not in xlsx; kept as required E2b because they are the only proof of head-pitch compensation (Q3 resolved: keep) |
@@ -180,6 +180,8 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | X8 | budget 160–500 THB | have-now spend 50 THB (jumpers); +fan 60–100, A3 foam 40 → 150–190 THB total | see §3 |
 | X9 | MQTT: 6 data/LWT + 2 cmd, `phone_docked_int` inside desk_env | adds topic 2 `desk/node/dock`; ESP32 subscribes to topics 3, 7, C1 | backend maps topic 2 into `desk_env.phone_docked_int`, so DB/dashboard schema is unchanged |
 | X10 | software list: DHT11 library | removed; kernel `w1-gpio` overlay reads KY-001 | no extra Python dependency |
+| X11 | RPi 4 4GB | Raspberry Pi 5 8GB (the board the team has) | faster CPU, so E4 FPS should beat the xlsx guess (~15/~6); 1-Wire uses `w1-gpio-pi5`; `RPi.GPIO` unusable; 3 A supply limits USB to 600 mA |
+| X12 | ESP32 DevKit V1 (GPIO 21/22/25/34) | ESP32-S3-N16R8 (the board the team has) | S3 has no GPIO 22/25/34 and its octal PSRAM uses GPIO 26–37, so SCL→47, LDR→4 (ADC1), relay→5; Hall stays 18, SDA stays 21 |
 
 Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with 1k/1.8k divider, MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLOv8n NCNN imgsz=320, privacy crop + face blur → Gemini 2.5 Flash, FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
 
@@ -200,16 +202,17 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 ### Phase S — setup (day 1)
 
 - [ ] S1 Inventory confirm `[HUMAN]`
-  - deps: none · files: `docs/FocusDesk_Parts_List.xlsx` col K
-  - do: operator ticks col K "Have it?" for each non-yellow row; adds a KY-001 row (owned, missing from the xlsx)
-  - check: every non-yellow row ticked. Any unticked row → add to §3 with a fallback before continuing.
+  - deps: none · files: none (ticking the xlsx is optional)
+  - do: operator confirms in chat that every non-yellow xlsx part is physically in hand, or names the missing ones
+  - check: operator's confirmation recorded here with the date. Any missing part → add to §3 with a fallback before continuing.
 - [x] S2 Repo skeleton (done 2026-11-25)
   - deps: none · files: tree in §1.6, `.gitignore` (`.env`, `eval/data/`, `*.pt`, `*_ncnn_model/`), `.env.example`
   - check: `git check-ignore .env` exits 0; `pio run -e i2c_scanner -e node` and `pio test -e native` pass; `python -m compileall gateway server eval tools` passes; `docker compose -f server/docker-compose.yml config` passes
-- [ ] S3 Network `[HUMAN]`
-  - deps: none · files: `gateway/config.py`, `firmware/src/node/config.h` (SSID, HOST IP)
-  - do: phone hotspot 2.4 GHz; flash RPi OS 64-bit with SSH; note laptop IP
-  - check: from laptop `ping -c 5 <rpi>` 0% loss and `ssh pi@<rpi> uname -m` prints `aarch64`
+- [x] S3 Network (done 2026-11-25)
+  - deps: none · files: `.env` (`MQTT_HOST`), `firmware/src/node/secrets.h` (SSID, broker IP)
+  - state: iPhone hotspot SSID `Phoovich` (172.20.10.0/28). Pi 5 = `cedt-pi`, host `pi-6733205721`, 172.20.10.2. Laptop = 172.20.10.4 (broker). DHCP can change these: recheck with `ipconfig getifaddr en0` and `ssh cedt-pi hostname -I` at the start of each session.
+  - ESP32 needs 2.4 GHz: iPhone Settings → Personal Hotspot → Maximize Compatibility is ON (operator, 2026-11-25).
+  - evidence: `ping -c 5 172.20.10.2` 0% loss; `ssh cedt-pi uname -m` → `aarch64`; `vcgencmd get_throttled` → `0x0`; no camera attached yet (H8)
 - [ ] S4 Buy §3 items `NEEDS-PURCHASE` `[HUMAN]`
   - check: items in hand or fallback chosen per item, recorded in this file under §3
 
@@ -233,15 +236,15 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - check: 20 dock/lift cycles → serial shows exactly 20 `docked=1` and 20 `docked=0` transitions, no chatter (debounce 300 ms)
 - [ ] H5 KY-019 + fan rail `NEEDS-PURCHASE`(fan)
   - deps: S2 · files: `firmware/src/node/main.cpp`
-  - do: module VCC+GND from FAN-RAIL, GND tied to ESP32 GND, S←GPIO25, fan + through COM–NO
-  - check: GPIO25 HIGH → fan spins and COM–NO continuity; LOW → stops; 50 toggles at 1 Hz → ESP32 never resets (no boot banner in serial)
+  - do: module VCC+GND from FAN-RAIL, GND tied to ESP32 GND, S←GPIO5, fan + through COM–NO
+  - check: GPIO5 HIGH → fan spins and COM–NO continuity; LOW → stops; 50 toggles at 1 Hz → ESP32 never resets (no boot banner in serial)
   - FALLBACK: USB gadget or no load; pass = relay click + module LED on HIGH, off on LOW, 50 toggles no reset
 - [ ] H6 HC-SR04 + divider `[HUMAN]` `NO-SLACK` (rubric #1, #4)
   - deps: S3 · files: `gateway/sensors.py`
   - do: before wiring to BCM24, feed the divider top from the RPi 5 V pin instead of Echo and measure the divider node with a multimeter (expect 3.21 V)
   - check: multimeter ≤3.3 V; targets at 30/60/100 cm read within ±3 cm (median of 5); 1000 reads with no target → every call returns `None` in ≤35 ms, loop never hangs
 - [ ] H7 KY-001 temperature `NO-SLACK` (rubric #1, #4)
-  - deps: S3 · files: `/boot/firmware/config.txt` (`dtoverlay=w1-gpio,gpiopin=4`), `gateway/sensors.py`
+  - deps: S3 · files: `/boot/firmware/config.txt` (`dtoverlay=w1-gpio-pi5,gpiopin=4`, then reboot), `gateway/sensors.py`
   - check: `ls /sys/bus/w1/devices/28-*` exists; reading within ±1 °C of a reference thermometer; 3 s poll thread does not change camera FPS by >1
 - [ ] H8 Camera
   - deps: S3 · files: `gateway/vision.py`

@@ -3,7 +3,7 @@
 
 void setup() {
   Serial.begin(115200);
-  Wire.begin(21, 22, 50000);
+  Wire.begin(21, 47, 50000);  // ESP32-S3: SDA=GPIO21, SCL=GPIO47
   Wire.setTimeOut(50);
 }
 

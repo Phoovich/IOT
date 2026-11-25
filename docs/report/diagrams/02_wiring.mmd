@@ -1,11 +1,11 @@
 flowchart LR
-  subgraph E["ESP32 DevKit V1"]
+  subgraph E["ESP32-S3-N16R8"]
     E21["GPIO21 SDA"]
-    E22["GPIO22 SCL"]
-    E5["VIN 5V"]
-    E34["GPIO34 ADC1"]
+    E22["GPIO47 SCL"]
+    E5["5V pin"]
+    E34["GPIO4 ADC1"]
     E18["GPIO18"]
-    E25["GPIO25"]
+    E25["GPIO5"]
     EG["GND"]
   end
   MPU["MPU6050 GY-521<br/>SDA, SCL, VCC, GND<br/>4-core cable ≤0.8m"]
@@ -23,7 +23,7 @@ flowchart LR
   CHG -- "5V" --> RLY
   CHG -- "GND tied" --> EG
   RLY --> FAN
-  subgraph R["Raspberry Pi 4"]
+  subgraph R["Raspberry Pi 5"]
     R5["pin 2: 5V"]
     R23["BCM23"]
     R24["BCM24"]
