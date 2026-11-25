@@ -13,6 +13,15 @@ RESET_S = 3.0
 class Baseline:
     dist_baseline_cm: float
     pitch_neutral: float
+    chair_tilt_neutral: float
+
+
+def chair_lean_deg(chair_tilt_deg: float, baseline: Baseline) -> float:
+    """|neutral| - |tilt|: 0 = upright for this session's chair and clip angle, positive = leaning back.
+
+    With the X arrow along the backrest, upright reads near +-90 and leaning back moves it toward 0.
+    """
+    raise NotImplementedError("M5")
 
 
 @dataclass(frozen=True)

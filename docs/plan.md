@@ -98,19 +98,19 @@ Else relay LOW. Boot state LOW.
 ### 1.4b Slouch rule (option A, operator chose 2026-11-25; nothing clipped to the user)
 
 Forward slouch moves the chest toward the stand and tilts the head down. Backend `decide_slouch(state, baseline) -> slouch_int` (pure function):
-- baseline from `/api/calibrate` (5 s, user sitting upright): `dist_baseline_cm` (median `dist_cm`), `pitch_neutral` (head)
+- baseline from `/api/calibrate` (5 s, user sitting upright): `dist_baseline_cm` (median `dist_cm`), `pitch_neutral` (head), `chair_tilt_neutral` (median `chair_tilt_deg`)
 - candidate when `seated_int==1` and `dist_baseline_cm - dist_cm >= SLOUCH_DIST_CM` (12, tune in M5) and `head_pitch_deg - pitch_neutral >= SLOUCH_HEAD_DEG` (10)
 - `slouch_int=1` after the candidate holds 60 s (demo 5 s); resets when it breaks for 3 s
 - `dist_delta_cm = dist_baseline_cm - dist_cm` is logged every tick
 
-MPU6050 jobs (chair-back pod): `chair_tilt_deg` (backrest lean, if the chair tilts) and `motion_rms` (fidget level: RMS of accel magnitude minus 1 g over 1 s). Both are logged, shown on the dashboard, and fed to the Gemini session coach. Neither drives the fan.
+MPU6050 jobs (chair-back pod): `chair_tilt_deg` (backrest lean, if the chair tilts) and `motion_rms` (fidget level: std dev of accel magnitude |a| within each 1 s window; subtracting the window mean, not 1 g, cancels the sensor's static calibration error). Absolute tilt depends on the chair and the clip angle, so the backend reports `chair_lean_deg = |chair_tilt_neutral| - |chair_tilt_deg|` (0 = upright for this session, positive = leaning back; the absolute values make it work whether the X arrow points up or down). The baseline is per session, not per chair: re-clipping changes the angle even on the same chair, and Calibrate runs at every session start anyway. The ESP32 stays chair-agnostic and sends raw tilt. `chair_lean_deg` and `motion_rms` are logged, shown on the dashboard, and fed to the Gemini session coach. Neither drives the fan.
 
 ### 1.5 InfluxDB v2 (bucket `focusdesk_telemetry`, tag `session_id` on every point)
 
 | measurement | fields (type) | from topic |
 |---|---|---|
 | `posture_light` | chair_tilt_deg f, motion_rms f, ldr_raw i, light_ok_int i | 1 |
-| `posture_state` | slouch_int i, dist_delta_cm f | backend (§1.4b) |
+| `posture_state` | slouch_int i, dist_delta_cm f, chair_lean_deg f | backend (§1.4b) |
 | `desk_env` | dist_cm f, seated_int i, too_close_int i, phone_docked_int i, temp_c f | 3 (+ 2 for phone_docked_int) |
 | `vision_state` | ear f, head_pitch_deg f, perclos f, drowsy_int i, phone_conf f, yolo_active_int i, fps f | 4 |
 | `actuator_events` | fan_on_int i, phone_distraction_int i; tag `trigger_source` | backend |
@@ -304,7 +304,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - live check `[HUMAN]`: stand up → fan OFF ≤2 s; `docker compose stop backend` → fan OFF ≤15 s; unplug RPi → fan OFF ≤25 s
 - [ ] M6 SQLite state — issue #21
   - deps: M5 · files: `server/backend/app/state.py`
-  - check: calibrate, `docker compose restart backend`, `GET /api/state` returns same `session_id`, `ear_baseline`, `pitch_neutral`, `dist_baseline_cm`
+  - check: calibrate, `docker compose restart backend`, `GET /api/state` returns same `session_id`, `ear_baseline`, `pitch_neutral`, `dist_baseline_cm`, `chair_tilt_neutral`
 - [ ] M7 REST + WebSocket — issue #22
   - deps: M5, C4, C5 · files: `server/backend/app/api.py`, `main.py`; `gateway/vision.py` (POST frames every 1.5 s)
   - check: `curl -o f.jpg /api/latest-frame.jpg` → valid JPEG <3 s old; `POST /api/verify-phone` with crop → `desk/ai/verify` published; WS client on `/ws/live` gets ≥1 msg/s for 30 s; `/api/history?window=1h|24h|7d` → 200 each
@@ -313,7 +313,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 - [ ] D1 Real-time row — issue #23
   - deps: M7 · files: `server/web/index.html`, `app.js`
-  - check (browser-driven, screenshot): live frame refreshes; cards POD_ONLINE/DESK_ONLINE, EAR/PERCLOS, slouch + `dist_delta_cm`, chair tilt + fidget, temp, light, fan, dock update ≤2 s after a physical change
+  - check (browser-driven, screenshot): live frame refreshes; cards POD_ONLINE/DESK_ONLINE, EAR/PERCLOS, slouch + `dist_delta_cm`, chair lean (`chair_lean_deg`) + fidget, temp, light, fan, dock update ≤2 s after a physical change
 - [ ] D2 Historical row — issue #24
   - deps: M7 · files: `app.js`, `tools/seed_influx.py`
   - do: seed 7 days synthetic data under `session_id=seed`
