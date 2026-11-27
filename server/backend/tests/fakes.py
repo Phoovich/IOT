@@ -1,4 +1,4 @@
-"""Offline stand-in for google.genai.Client: same `client.aio.models.generate_content(...)` call shape."""
+"""Offline stand-ins: FakeGemini for google.genai.Client, FakeWriter for app.influx_io.InfluxWriter."""
 
 import asyncio
 import json
@@ -33,3 +33,21 @@ class FakeGemini:
         name = self.labels.get(data, "smartphone")
         obj = "smartphone" if name.startswith("phone") else name.replace("_", " ")
         return json.dumps({"using_phone": obj == "smartphone", "object_seen": obj})
+
+
+class FakeWriter:
+    """Records write_point calls; builds the real Point so schema/type errors still surface. `fail` makes it raise."""
+
+    def __init__(self, fail: Exception | None = None):
+        self.points: list[tuple[str, dict[str, Any], str, dict[str, str] | None]] = []
+        self.lines: list[str] = []
+        self.fail = fail
+
+    def write_point(self, measurement: str, fields: dict[str, Any], session_id: str,
+                    tags: dict[str, str] | None = None) -> None:
+        from app.influx_io import to_point
+
+        if self.fail:
+            raise self.fail
+        self.lines.append(to_point(measurement, fields, session_id, tags, time_ns=0).to_line_protocol())
+        self.points.append((measurement, fields, session_id, tags))
