@@ -6,7 +6,7 @@ Topics are the ones §1.3 lists with the backend as subscriber (topics.SUBSCRIBE
   desk/node/dock          → desk_env {phone_docked_int} at the moment it changes
   desk/vision/state       → vision_state (all 7 fields)
   desk/node/status, desk/gw/status → latest only (no measurement in §1.5)
-Fusion and fan commands (M5) read `Ingest.latest`; nothing here publishes.
+app.fusion (M5) reads `Ingest.latest` and publishes the fan command on this same client.
 """
 
 import json
