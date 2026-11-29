@@ -16,6 +16,11 @@ laptop with ultralytics, run here with the `ncnn` runtime only, so torch never r
 phone is docked (VisionPipeline.phone_docked, set by M3 from desk/node/dock) YOLO does not run; when it is
 lifted, phone_conf is the best COCO class 67 (cell phone) score.
 
+C4: VisionPipeline.privacy_crop() turns the last processed frame into the JPEG that M7 sends to Gemini: the
+phone box plus 15% per side, with every face box filled flat (plan §2 X14: a blur let BlazeFace find faces).
+Faces come from the frame's FaceLandmarker box (or the last one within 1 s) and from a MediaPipe FaceDetector
+run on the whole frame and on the crop area.
+
 C1 check (run from gateway/; the plan's fps check counts only when run on the Pi):
     python vision.py fps --seconds 60      # YOLO off: mean fps >= 12
     python vision.py ear                   # 10 s eyes open, then 10 s eyes closed: mean diff >= 0.08
@@ -34,6 +39,9 @@ C3 check (needs gateway/models/yolo11n_ncnn_model/; frames are never saved):
                                            # conf > 0.60 in >= 8 of 10 lifted frames, fps for both states
     python vision.py phone --web           # same check, plus a LAN page on port 8080 with the live annotated
                                            # camera and Dock/Lift/Finish buttons (webpreview.py)
+
+C4 check (crops go to eval/data/c4/, which is gitignored; they come from frames that show the user):
+    python vision.py crops                 # hold the phone next to your face: 20 crops, 0 with a face
 """
 
 from __future__ import annotations
@@ -107,6 +115,22 @@ PHONE_CHECK_FRAMES = 10
 PHONE_CHECK_MIN_HITS = 8  # conf > CONFIG.phone_conf_confirm in >= 8 of the 10 frames
 # Each gate state at least this long. With one steady lift of >= 10 s, the 10 check frames are about >= 1 s apart.
 PHONE_CHECK_MIN_S = 10.0
+
+# C4 (plan §4 C4; md lines 226 and 343).
+CROP_PAD = 0.15  # the crop is the phone box grown by 15% of its size per side
+FACE_MARGIN = 0.25  # face boxes grow by this share per side: the mesh and BlazeFace stop short of hair and ears
+FACE_MAX_AGE_S = 1.0  # a frame with no landmarks (phone in front of the face) reuses the last face box this long
+# FaceDetector scores, both below MediaPipe's 0.5 default. A face scoring 0.29 on the raw crop can score 0.31 on its
+# JPEG, so the redaction (and the final check before sending) uses a lower floor than the C4 check counts from.
+FACE_REDACT_MIN_CONF = 0.2
+FACE_CHECK_MIN_CONF = 0.3
+REDACT_ROUNDS = 2  # extra rounds of redact-and-recheck on the encoded JPEG before a crop is refused
+CROP_JPEG_QUALITY = 90
+CROP_CHECK_N = 20
+CROP_CHECK_MIN_CONTROL = 10  # unredacted crops with a face, or the run never tested the redaction
+CROP_SPACING_S = 0.5
+
+Box = tuple[int, int, int, int]  # x1, y1, x2, y2 in pixels
 
 
 class Landmark(Protocol):
@@ -450,6 +474,105 @@ class PhoneDetector:
         self._net.clear()
 
 
+def grow_box(box: Box, frac: float, frame_hw: tuple[int, int]) -> Box:
+    """box grown by frac of its width and height on each side, clipped to the frame."""
+    x1, y1, x2, y2 = box
+    dx, dy = (x2 - x1) * frac, (y2 - y1) * frac
+    h, w = frame_hw
+    return max(0, round(x1 - dx)), max(0, round(y1 - dy)), min(w, round(x2 + dx)), min(h, round(y2 + dy))
+
+
+def landmark_box(landmarks: Sequence[Landmark], width: int, height: int) -> Box:
+    """Bounding box of all face landmarks in pixels (not clipped; grow_box clips)."""
+    xs = [lm.x for lm in landmarks]
+    ys = [lm.y for lm in landmarks]
+    return round(min(xs) * width), round(min(ys) * height), round(max(xs) * width), round(max(ys) * height)
+
+
+def redact_faces(img: np.ndarray, faces: Sequence[Box]) -> np.ndarray:
+    """A copy of img with every face box filled with the mean colour of those boxes (plan §2 X14).
+
+    A flat fill, not a blur: BlazeFace still found faces through a Gaussian blur. The fill also covers the phone
+    where a face box overlaps it; keeping the phone box sharp let faces through.
+    """
+    h, w = img.shape[:2]
+    mask = np.zeros((h, w), dtype=bool)
+    for x1, y1, x2, y2 in faces:
+        mask[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] = True
+    out = img.copy()
+    if mask.any():
+        out[mask] = img[mask].mean(axis=0).astype(img.dtype)
+    return out
+
+
+def crop_region(frame: np.ndarray, phone_box: Box) -> tuple[np.ndarray, Box]:
+    """The privacy crop's area (phone box + CROP_PAD per side) before any redaction, and that area in frame pixels."""
+    area = grow_box(phone_box, CROP_PAD, frame.shape[:2])
+    x1, y1, x2, y2 = area
+    return frame[y1:y2, x1:x2], area
+
+
+def crop_and_redact(frame: np.ndarray, phone_box: Box, faces: Sequence[Box]) -> np.ndarray:
+    """crop_region with every face (in frame pixels) redacted."""
+    crop, (ox, oy, _, _) = crop_region(frame, phone_box)
+    return redact_faces(crop, [(x1 - ox, y1 - oy, x2 - ox, y2 - oy) for x1, y1, x2, y2 in faces])
+
+
+class FaceDetector:
+    """MediaPipe Tasks FaceDetector (BlazeFace short range, IMAGE mode): the box of every face in an image."""
+
+    def __init__(self, min_conf: float = FACE_REDACT_MIN_CONF, model_path: str = CONFIG.face_detector_path) -> None:
+        import mediapipe as mp
+        from mediapipe.tasks.python import BaseOptions
+        from mediapipe.tasks.python import vision as mp_vision
+
+        ensure_model(model_path, CONFIG.face_detector_url, CONFIG.face_detector_md5)
+        options = mp_vision.FaceDetectorOptions(base_options=BaseOptions(model_asset_path=model_path),
+                                                min_detection_confidence=min_conf)
+        self._mp = mp
+        self._detector = mp_vision.FaceDetector.create_from_options(options)
+
+    def detect(self, image_bgr: np.ndarray) -> list[Box]:
+        rgb = cv2.cvtColor(image_bgr, cv2.COLOR_BGR2RGB)
+        result = self._detector.detect(self._mp.Image(image_format=self._mp.ImageFormat.SRGB, data=rgb))
+        return [(b.origin_x, b.origin_y, b.origin_x + b.width, b.origin_y + b.height)
+                for b in (d.bounding_box for d in result.detections)]
+
+    def close(self) -> None:
+        self._detector.close()
+
+
+def find_faces(frame: np.ndarray, phone_box: Box, detector: FaceDetector) -> list[Box]:
+    """Every face the detector finds in the whole frame or in the crop area, grown by FACE_MARGIN, in frame pixels.
+
+    The crop area matters: BlazeFace sees the whole frame at 128 x 128, so it misses a small face there that it
+    finds once the crop area is scaled up to its input.
+    """
+    h, w = frame.shape[:2]
+    crop, (ox, oy, _, _) = crop_region(frame, phone_box)
+    found = detector.detect(frame)
+    if crop.size:
+        found += [(x1 + ox, y1 + oy, x2 + ox, y2 + oy) for x1, y1, x2, y2 in detector.detect(crop)]
+    return [grow_box(f, FACE_MARGIN, (h, w)) for f in found]
+
+
+def encode_clean(crop: np.ndarray, detector: FaceDetector) -> bytes | None:
+    """The crop as a JPEG in which the detector finds no face, or None: the gate before anything leaves the desk.
+
+    The check runs on the decoded JPEG, which is what Gemini gets. A face it still finds is redacted and the crop
+    is encoded and checked again, up to REDACT_ROUNDS more times; if a face is left after that, nothing is sent.
+    """
+    for _ in range(REDACT_ROUNDS + 1):
+        ok, buf = cv2.imencode(".jpg", crop, [cv2.IMWRITE_JPEG_QUALITY, CROP_JPEG_QUALITY])
+        if not ok:
+            return None
+        left = detector.detect(cv2.imdecode(buf, cv2.IMREAD_COLOR))
+        if not left:
+            return buf.tobytes()
+        crop = redact_faces(crop, [grow_box(f, FACE_MARGIN, crop.shape[:2]) for f in left])
+    return None
+
+
 def annotate(frame: np.ndarray, landmarks: Sequence[Landmark] | None, state: VisionState) -> np.ndarray:
     """Eye points, phone box and EAR/pitch/PERCLOS/YOLO/fps labels, for /api/upload-frame (M7) and --show."""
     out = frame.copy()
@@ -477,7 +600,7 @@ def annotate(frame: np.ndarray, landmarks: Sequence[Landmark] | None, state: Vis
 
 class VisionPipeline:
     def __init__(self, face_mesh: FaceMesh | None = None, phone: PhoneDetector | None = None,
-                 demo: bool = CONFIG.demo_mode) -> None:
+                 face_detector: FaceDetector | None = None, demo: bool = CONFIG.demo_mode) -> None:
         # The YOLO gate: YOLO runs only while this is False. M3 sets it from desk/node/dock (phone_docked_int);
         # until then the C3 check toggles it from the keyboard.
         self.phone_docked = True
@@ -487,6 +610,13 @@ class VisionPipeline:
         # Live callers (M3 main.py, like cmd_phone) should pass phone=PhoneDetector(): a missing model then fails
         # at startup, not on the first phone lift (and again on every lifted frame after it).
         self._phone = phone
+        # C4, loaded on the first privacy_crop() unless given, like the phone detector. M7 should pass
+        # face_detector=FaceDetector() too, so a missing model fails at startup, not on the first ambiguous frame.
+        self._face_detector = face_detector
+        # What privacy_crop() works from: the last processed frame with its phone hit and frame time, and the
+        # last frame time with FaceLandmarker landmarks, with those landmarks (the box is only built for a crop).
+        self._last: tuple[np.ndarray, PhoneHit | None, float] | None = None
+        self._last_face: tuple[float, Sequence[Landmark]] | None = None
         self._fps = FpsMeter()
         self._drowsiness = DrowsinessTracker(PERCLOS_WINDOW_S_DEMO if demo else PERCLOS_WINDOW_S)
 
@@ -535,16 +665,39 @@ class VisionPipeline:
             head_drop=drowsy.head_drop,
             phone_box=hit.box if hit is not None else None,
         )
+        t_s = ts_ms / 1000
+        self._last = (frame, hit, t_s)
+        if landmarks is not None:
+            self._last_face = (t_s, landmarks)
         return state, annotate(frame, landmarks, state)
 
-    def privacy_crop(self, frame: np.ndarray, bbox: tuple[int, int, int, int]) -> np.ndarray:
-        """Crop bbox +15% padding and blur MediaPipe face regions before any upload."""
-        raise NotImplementedError("C4")
+    def privacy_crop(self) -> bytes | None:
+        """JPEG of the last processed frame's phone box + CROP_PAD per side, with every face redacted; the only
+        image that may leave the desk (M7 sends it to Gemini). None while YOLO is off, or when encode_clean()
+        still finds a face: then nothing is sent.
+
+        Call it after process() and before the next one. The faces are the FaceLandmarker box of that frame, or
+        the last one within FACE_MAX_AGE_S, plus find_faces().
+        """
+        if self._last is None or self._last[1] is None:
+            return None
+        frame, hit, t_s = self._last
+        if crop_region(frame, hit.box)[0].size == 0:  # a phone box with no area
+            return None
+        h, w = frame.shape[:2]
+        faces: list[Box] = []
+        if self._last_face is not None and t_s - self._last_face[0] <= FACE_MAX_AGE_S:
+            faces.append(grow_box(landmark_box(self._last_face[1], w, h), FACE_MARGIN, (h, w)))
+        if self._face_detector is None:
+            self._face_detector = FaceDetector()
+        faces += find_faces(frame, hit.box, self._face_detector)
+        return encode_clean(crop_and_redact(frame, hit.box, faces), self._face_detector)
 
     def close(self) -> None:
         self._face_mesh.close()
-        if self._phone is not None:
-            self._phone.close()
+        for model in (self._phone, self._face_detector):
+            if model is not None:
+                model.close()
 
 
 # ---------------------------------------------------------------- C1 check CLI
@@ -1153,8 +1306,101 @@ def cmd_phone(args: argparse.Namespace) -> int:
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 
+# ---------------------------------------------------------------- C4 check CLI
+
+CROP_DIR = GATEWAY_DIR.parent / "eval" / "data" / "c4"  # gitignored (eval/data/): the crops come from user frames
+
+
+def crop_verdict(saved: int, control_faces: int, faces_after: Sequence[int], refused: int = 0) -> tuple[str, str]:
+    """C4 verdict from the crops saved, how many had a face before redaction, the faces the check detector found
+    in each saved file (-1 = the file could not be read back, which counts as a crop with a face), and how many
+    crops encode_clean() refused to send (a face was left)."""
+    with_face = sum(n != 0 for n in faces_after)
+    per_crop = " ".join("?" if n < 0 else str(n) for n in faces_after) or "-"
+    line = (f"saved {saved}/{CROP_CHECK_N} | unredacted crops with a face (in memory, never saved): "
+            f"{control_faces}/{saved} | refused, a face left after redaction, not sent: {refused} | "
+            f"saved crops with a face: {with_face}/{saved} (faces per crop, ? = unreadable: {per_crop})")
+    if saved < CROP_CHECK_N:
+        return "INVALID", f"{line} -> INVALID: fewer than {CROP_CHECK_N} crops, hold the phone in view longer"
+    if control_faces < CROP_CHECK_MIN_CONTROL:
+        return "INVALID", (f"{line} -> INVALID: fewer than {CROP_CHECK_MIN_CONTROL} crops had a face to redact, "
+                           f"so the run did not test the redaction; hold the phone next to your face")
+    verdict = "PASS" if with_face == 0 else "FAIL"
+    return verdict, f"{line} -> {verdict} (want 0/{CROP_CHECK_N})"
+
+
+def _faces_in_file(detector: FaceDetector, path: Path) -> int:
+    """Faces the detector finds in a saved crop, or -1 if the file cannot be read back."""
+    img = cv2.imread(str(path))
+    return -1 if img is None else len(detector.detect(img))
+
+
+def cmd_crops(args: argparse.Namespace) -> int:
+    """C4 check: with YOLO on, save CROP_CHECK_N privacy crops, then count faces in each saved file.
+
+    A crop is tried when phone_conf >= the Gemini band's floor, at most every CROP_SPACING_S. The check counts
+    faces at FACE_CHECK_MIN_CONF with its own FaceDetector. As a control, the same crop without redaction goes
+    through the check detector in memory; it is never written.
+    """
+    detector = PhoneDetector()
+    pipe = VisionPipeline(phone=detector, face_detector=FaceDetector())  # models load before the camera opens
+    check = FaceDetector(min_conf=FACE_CHECK_MIN_CONF)
+    pipe.phone_docked = False
+    cap = open_source(args.source)
+    is_camera = args.source.isdigit()
+    out_dir = Path(args.out)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    old = sorted(out_dir.glob("crop_*.jpg"))
+    for path in old:  # this command's own output from an earlier run, so the folder holds one run only
+        path.unlink()
+    if old:
+        print(f"removed {len(old)} crops of an earlier run from {out_dir}", flush=True)
+    saved: list[Path] = []
+    control_faces = refused = 0
+    print(f"C4 crop check: after {args.prep:g} s, hold the phone next to your face, close to the camera, and move "
+          f"it a little; {CROP_CHECK_N} crops go to {out_dir}. Press Ctrl+C (or q in --show) to stop early.",
+          flush=True)
+    start = time.monotonic()
+    last_try = -math.inf
+    try:
+        try:
+            for frame, ts_ms in frames(cap, is_camera):
+                state, annotated = pipe.process(frame, ts_ms)
+                now = time.monotonic()
+                if (now - start >= args.prep and state.phone_box is not None
+                        and state.phone_conf >= CONFIG.phone_conf_ambiguous and now - last_try >= CROP_SPACING_S
+                        and crop_region(frame, state.phone_box)[0].size):  # a box with no area is no crop
+                    last_try = now
+                    jpeg = pipe.privacy_crop()
+                    if jpeg is None:
+                        refused += 1
+                        print(f"  refused: a face was left (phone_conf {state.phone_conf:.2f})", flush=True)
+                    else:
+                        path = out_dir / f"crop_{len(saved):02d}.jpg"
+                        path.write_bytes(jpeg)
+                        saved.append(path)
+                        control_faces += bool(check.detect(crop_region(frame, state.phone_box)[0]))
+                        print(f"  crop {len(saved)}/{CROP_CHECK_N} phone_conf {state.phone_conf:.2f}", flush=True)
+                if len(saved) >= CROP_CHECK_N or now - start >= args.timeout:
+                    break
+                if args.show and not _show(annotated, f"crops {len(saved)}/{CROP_CHECK_N}"):
+                    break
+        except KeyboardInterrupt:
+            pass
+        faces_after = [_faces_in_file(check, p) for p in saved]  # the files as written
+    finally:
+        pipe.close()
+        check.close()
+        cap.release()
+        cv2.destroyAllWindows()
+    verdict, line = crop_verdict(len(saved), control_faces, faces_after, refused)
+    print(f"C4 crops: host={platform.node()} model={detector.label} redact_min_conf={FACE_REDACT_MIN_CONF:g} "
+          f"check_min_conf={FACE_CHECK_MIN_CONF:g} | {line}")
+    return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="C1, C2 and C3 checks for the vision pipeline.")
+    p = argparse.ArgumentParser(description="C1 to C4 checks for the vision pipeline.")
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fps", help="C1: mean fps of the EAR pipeline")
     f.add_argument("--seconds", type=float, default=60.0)
@@ -1180,8 +1426,15 @@ def main(argv: Sequence[str] | None = None) -> int:
     ph.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
     ph.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
                     help="serve a LAN page with the live annotated camera, conf, fps and Dock/Lift/Finish buttons")
+    cr = sub.add_parser("crops", help="C4 check: save 20 privacy crops, count faces in them")
+    cr.add_argument("--source", default=CONFIG.camera_source, help="webcam index or video file")
+    cr.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
+    cr.add_argument("--out", default=str(CROP_DIR), help="folder for the crops (default eval/data/c4/, gitignored)")
+    cr.add_argument("--prep", type=float, default=3.0, help="seconds before the first crop")
+    cr.add_argument("--timeout", type=float, default=120.0, help="give up after this many seconds")
     args = p.parse_args(argv)
-    commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone}
+    commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone,
+                "crops": cmd_crops}
     return commands[args.cmd](args)
 
 
