@@ -35,8 +35,8 @@ class Config:
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
     )
     face_model_md5: str = "b0e7274907a1644404fef66b28dd6d85"
-    yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", "yolov8n_ncnn_model")
-    yolo_imgsz: int = 320
+    # YOLO11n NCNN export (C3; plan §2 X13), made on the laptop with ultralytics and copied here (gitignored).
+    yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", str(GATEWAY_DIR / "models" / "yolo11n_ncnn_model"))
     yolo_phone_class: int = 67
     phone_conf_confirm: float = 0.60
     phone_conf_ambiguous: float = 0.30
