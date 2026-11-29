@@ -127,7 +127,7 @@ firmware/src/node/          main.cpp, config.h, topics.h, mpu.h
 firmware/src/i2c_scanner/   main.cpp
 firmware/lib/fan_guard/     fan_guard.h, fan_guard.cpp   (pure local-guard logic, no Arduino deps)
 firmware/test/test_fan_guard/  test_main.cpp             (Unity, runs on env native)
-gateway/                    main.py, config.py, topics.py, sensors.py, vision.py, mqtt_io.py, requirements.txt, systemd/focusdesk.service
+gateway/                    main.py, config.py, topics.py, sensors.py, vision.py, mqtt_io.py, requirements.txt, systemd/focusdesk.service, pytest.ini, tests/test_vision.py, models/ (gitignored; vision.py downloads face_landmarker.task)
 server/docker-compose.yml   mosquitto, influxdb, backend
 server/mosquitto/mosquitto.conf
 server/backend/             Dockerfile, requirements.txt, app/{main.py,config.py,topics.py,models.py,mqtt_ingest.py,fusion.py,slouch.py,influx_io.py,state.py,gemini.py,api.py}, tests/{test_fusion.py,test_slouch.py}
@@ -152,7 +152,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | ESP32 tests | `pio test -e native` (Unity) on `lib/fan_guard` | the fan guard is the one safety rule; test it on the laptop without hardware |
 | RPi OS | already installed: Raspberry Pi OS on Debian 13 trixie, aarch64; SSH alias `cedt-pi`, user `asanee` | keep as is; do not reflash |
 | RPi Python | Python 3.13 (system) in `python3 -m venv --system-site-packages .venv`; mediapipe has an aarch64 `py3-none` wheel (checked 2026-11-25) | system site-packages gives `picamera2` if RPi Cam V2 is used |
-| RPi libs | `opencv-python-headless`, `mediapipe`, `ncnn` (python) for YOLO inference, `gpiozero` + `lgpio` (already importable system-wide; never `RPi.GPIO`, which does not work on Pi 5) (HC-SR04 via `DistanceSensor(echo=24, trigger=23, max_distance=2)`), `paho-mqtt>=2`, `httpx` | gpiozero on lgpio is Bookworm's default GPIO stack; `max_distance` bounds the echo wait so the loop never hangs |
+| RPi libs | `mediapipe>=1.2,<2` (pulls `opencv-contrib-python`; add no other OpenCV package, they all install `cv2` and overwrite each other), `ncnn` (python) for YOLO inference, `gpiozero` + `lgpio` (already importable system-wide; never `RPi.GPIO`, which does not work on Pi 5) (HC-SR04 via `DistanceSensor(echo=24, trigger=23, max_distance=2)`), `paho-mqtt>=2`, `httpx` | gpiozero on lgpio is Bookworm's default GPIO stack; `max_distance` bounds the echo wait so the loop never hangs. MediaPipe 1.x (checked 1.2.3, 2026-11-25) has no legacy `solutions.face_mesh`: C1 uses the Tasks `FaceLandmarker` (VIDEO mode for live/clips, IMAGE mode for E1) with `face_landmarker.task` float16 v1, MD5-checked on download. If `import cv2` fails on the Pi with a missing `libGL.so.1`, `sudo apt install libgl1` |
 | YOLO export | `ultralytics` on the laptop only: `yolo export model=yolov8n.pt format=ncnn imgsz=320`, copy folder to RPi | keeps torch off the Pi |
 | RPi service | systemd unit `focusdesk.service`, `Restart=always` | survives reboot (M3 check) |
 | broker | `eclipse-mosquitto:2` with a `mosquitto.conf` listener 1883, `allow_anonymous true` (LAN demo only) | md choice; note the trade-off in the report |
@@ -263,6 +263,9 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] C1 MediaPipe EAR — issue #11
   - deps: H8 · files: `gateway/vision.py`
   - check: ≥12 fps with YOLO off over 60 s; for one user, mean EAR open − mean EAR closed ≥ 0.08
+  - commands (from `gateway/`): `python vision.py fps --seconds 60`; `python vision.py ear` (eyes open 10 s, close at the beep for 10 s). The fps half counts only on the Pi.
+  - evidence (EAR half, 2026-11-29, laptop webcam 640×480, one user): `python vision.py ear --show` → eyes open n=300/300 face frames, mean EAR 0.268 (sd 0.023); eyes closed n=300/300, mean 0.030 (sd 0.021); diff 0.237 (≥0.08) PASS. `pytest` 7 passed. The 12 EAR landmark indices match MediaPipe's own eye contours (`FaceLandmarksConnections`): p2/p6 and p3/p5 sit at the same position on the upper/lower lid.
+  - open: fps half (≥12 fps over 60 s, YOLO off) must run on the Pi once H8 (#9) is done. The laptop smoke run (20.3 fps over 10 s, 2026-11-25) does not count.
 - [ ] C2 Head pitch + calibration + PERCLOS — issue #12
   - deps: C1 · files: `gateway/vision.py`
   - do: solvePnP 6 landmarks; 5 s calibration → `EAR_open`, `pitch_neutral`; thresholds 0.75× (<15°), 0.55× (15–32°), `HEAD_DROP_DROWSY` (>35° for 3 s + low EAR); PERCLOS window 15 s (demo 3 s)

@@ -1,5 +1,8 @@
 import os
 from dataclasses import dataclass
+from pathlib import Path
+
+GATEWAY_DIR = Path(__file__).resolve().parent
 
 
 @dataclass(frozen=True)
@@ -22,6 +25,14 @@ class Config:
     too_close_cm: float = 40.0
     hc_sr04_max_distance_m: float = 2.0
     camera_size: tuple[int, int] = (640, 480)
+    # Webcam index ("0") or a video file path
+    camera_source: str = os.getenv("CAMERA_SOURCE", "0")
+    # MediaPipe Tasks FaceLandmarker model (C1). Downloaded on first run; gateway/models/ is gitignored.
+    face_model_path: str = os.getenv("FACE_MODEL_PATH", str(GATEWAY_DIR / "models" / "face_landmarker.task"))
+    face_model_url: str = (
+        "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
+    )
+    face_model_md5: str = "b0e7274907a1644404fef66b28dd6d85"
     yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", "yolov8n_ncnn_model")
     yolo_imgsz: int = 320
     yolo_phone_class: int = 67
