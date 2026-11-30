@@ -961,8 +961,9 @@ def test_crop_verdict(saved: int, control: int, after: list, verdict: str) -> No
     assert vision.crop_verdict(saved, control, after)[0] == verdict
 
 
+@pytest.mark.parametrize("source", ["0", "picam"])
 def test_cmd_crops_saves_20_crops_and_reads_them_back(
-        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, source: str) -> None:
     clock = [0.0]
     phone = FakePhone(conf=0.45)
     phone.label = "fake imgsz=320"
@@ -972,10 +973,10 @@ def test_cmd_crops_saves_20_crops_and_reads_them_back(
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
     monkeypatch.setattr(vision, "FaceDetector", lambda min_conf=0.2: det)
-    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FakeFaceMesh())
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
 
-    args = argparse.Namespace(source="0", show=False, out=str(tmp_path), prep=1.0, timeout=60.0)
+    args = argparse.Namespace(source=source, show=False, out=str(tmp_path), prep=1.0, timeout=60.0)
     code = vision.cmd_crops(args)
 
     assert sorted(p.name for p in tmp_path.iterdir()) == [f"crop_{k:02d}.jpg" for k in range(20)]

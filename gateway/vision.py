@@ -1347,7 +1347,7 @@ def cmd_crops(args: argparse.Namespace) -> int:
     check = FaceDetector(min_conf=FACE_CHECK_MIN_CONF)
     pipe.phone_docked = False
     cap = open_source(args.source)
-    is_camera = args.source.isdigit()
+    live = is_camera(args.source)
     out_dir = Path(args.out)
     out_dir.mkdir(parents=True, exist_ok=True)
     old = sorted(out_dir.glob("crop_*.jpg"))
@@ -1364,7 +1364,7 @@ def cmd_crops(args: argparse.Namespace) -> int:
     last_try = -math.inf
     try:
         try:
-            for frame, ts_ms in frames(cap, is_camera):
+            for frame, ts_ms in frames(cap, live):
                 state, annotated = pipe.process(frame, ts_ms)
                 now = time.monotonic()
                 if (now - start >= args.prep and state.phone_box is not None
