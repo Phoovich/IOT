@@ -10,32 +10,47 @@
 </head>
 <body class="bg-slate-50 text-slate-900">
   <main class="max-w-6xl mx-auto p-4 space-y-6">
-    <header class="flex items-center justify-between">
-      <h1 class="text-2xl font-bold">FocusDesk</h1>
-      <div class="flex gap-2 text-sm">
-        <span id="pod-status" class="px-2 py-1 rounded bg-slate-200">POD ?</span>
-        <span id="desk-status" class="px-2 py-1 rounded bg-slate-200">DESK ?</span>
+    <!-- Header (D1): session, link badges, connection. -->
+    <header class="flex flex-wrap items-center justify-between gap-2">
+      <div class="flex items-baseline gap-3">
+        <h1 class="text-2xl font-bold">FocusDesk</h1>
+        <span id="session-id" class="text-xs text-slate-500 font-mono"></span>
+      </div>
+      <div class="flex flex-wrap gap-2 text-sm font-medium">
+        <span id="session-status" class="px-2 py-1 rounded border">NO_DATA</span>
+        <span id="pod-status" class="px-2 py-1 rounded border">POD ?</span>
+        <span id="desk-status" class="px-2 py-1 rounded border">DESK ?</span>
+        <span id="conn-status" class="px-2 py-1 rounded border">CONNECTING…</span>
       </div>
     </header>
 
-    <section id="realtime" class="grid md:grid-cols-3 gap-4">
-      <img id="live-frame" class="md:col-span-2 rounded bg-slate-200 aspect-[4/3] w-full" alt="live camera">
-      <div id="cards" class="space-y-2"></div>
+    <!-- Row 1, real-time (D1, js/realtime.js): live frame + cards, fed by /ws/live. -->
+    <section id="realtime" class="grid md:grid-cols-3 gap-4 transition-opacity">
+      <div class="md:col-span-2 relative">
+        <img id="live-frame" class="rounded bg-slate-200 aspect-[4/3] w-full object-cover" alt="live camera">
+        <div id="frame-empty" class="absolute inset-0 flex items-center justify-center text-slate-500">
+          no camera frame yet
+        </div>
+        <span id="frame-age" class="absolute top-2 left-2 px-2 py-0.5 rounded border text-xs">no frame</span>
+      </div>
+      <div id="cards" class="grid grid-cols-2 gap-3 content-start"></div>
     </section>
 
-    <section class="flex gap-2">
+    <!-- Row 2, controls + coach card (D3, #25). -->
+    <section id="controls" class="flex gap-2">
       <button id="btn-calibrate" class="px-3 py-2 rounded bg-blue-600 text-white">5s Calibrate</button>
       <button id="btn-end" class="px-3 py-2 rounded bg-slate-700 text-white">End Session</button>
     </section>
 
     <section id="coach" class="rounded bg-white p-4 shadow-sm"></section>
 
+    <!-- Row 3, history charts (D2, #24). -->
     <section id="history" class="space-y-4">
       <div class="flex gap-2" id="window-picker"></div>
       <canvas id="chart-a"></canvas>
       <canvas id="chart-b"></canvas>
     </section>
   </main>
-  <script src="app.js"></script>
+  <script type="module" src="app.js"></script>
 </body>
 </html>

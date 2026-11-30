@@ -105,9 +105,12 @@ class Fusion:
         self.clock = clock or ingest.clock  # the same clock that stamps Reading.received_at
         self.slouch_hold_s = HOLD_S_DEMO if demo else HOLD_S
         self.drowsy_hold_s = DROWSY_HOLD_S_DEMO if demo else DROWSY_HOLD_S
-        # Until M6 adds /api/calibrate + SQLite, take the baseline from the first CALIBRATE_S of upright sitting.
+        # With no stored baseline (M6), take one from the first CALIBRATE_S of upright sitting.
         self.auto_calibrate = auto_calibrate
         self.baseline: Baseline | None = None
+        # Called with (baseline, source) after every new baseline; M6 stores it in SQLite.
+        self.on_baseline: Callable[[Baseline, str], None] | None = None
+        self._calib_done: threading.Event | None = None  # set while /api/calibrate waits for a fresh baseline
         self.decision: FanDecision | None = None
         self.slouch_int: int | None = None
         self.counts: Counter[str] = Counter()
@@ -128,6 +131,33 @@ class Fusion:
             self._window.clear()
         log.info("baseline (%s): dist=%.1f cm pitch=%.1f deg chair_tilt=%s ear=%s", source,
                  baseline.dist_baseline_cm, baseline.pitch_neutral, baseline.chair_tilt_neutral, baseline.ear_baseline)
+        if self.on_baseline is not None:
+            try:
+                self.on_baseline(baseline, source)
+            except Exception:  # noqa: BLE001 - the baseline is in use even if storing it failed
+                self.counts["baseline_store_failed"] += 1
+                log.exception("storing the %s baseline failed", source)
+
+    def request_calibration(self) -> threading.Event:
+        """Calibrate (/api/calibrate): collect a fresh CALIBRATE_S upright baseline with the same rule as the
+        automatic one. The old baseline stays in use until the new one is complete. Returns an Event set when the
+        new baseline is in place (and passed to on_baseline); a request already running is joined."""
+        with self._lock:
+            if self._calib_done is None or self._calib_done.is_set():
+                self._calib_done = threading.Event()
+                self._calib.clear()
+            return self._calib_done
+
+    def cancel_calibration(self) -> None:
+        with self._lock:
+            if self.calibrating:
+                self._calib_done = None
+                self._calib.clear()
+
+    @property
+    def calibrating(self) -> bool:
+        done = self._calib_done
+        return done is not None and not done.is_set()
 
     def tick(self) -> FanDecision:
         """One fusion step. Writer and publisher errors are logged and counted, never raised."""
@@ -161,7 +191,8 @@ class Fusion:
             return decision
 
     def _auto_calibrate(self, tick: PostureTick) -> None:
-        if self.baseline is not None or not self.auto_calibrate:
+        requested = self.calibrating
+        if not requested and (self.baseline is not None or not self.auto_calibrate):
             return
         if tick.seated_int == 1 and tick.dist_cm is not None and tick.head_pitch_deg is not None:
             self._calib.append(tick)
@@ -169,7 +200,9 @@ class Fusion:
             self._calib.clear()  # the upright stretch must be unbroken
         baseline = baseline_from(self._calib)
         if baseline is not None:
-            self.calibrate(baseline, source="auto")
+            self.calibrate(baseline, source="api" if requested else "auto")
+            if requested and self._calib_done is not None:
+                self._calib_done.set()
 
     def _decide(self, now: float, latest: dict) -> FanDecision:
         def value(topic: str) -> Any:
