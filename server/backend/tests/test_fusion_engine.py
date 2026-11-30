@@ -12,6 +12,7 @@ import pytest
 
 from app import fusion as fusion_mod
 from app import topics
+from app.config import SETTINGS
 from app.fusion import Fusion
 from app.mqtt_ingest import Ingest
 from app.slouch import Baseline
@@ -178,11 +179,13 @@ def test_heat_noise_does_not_flap_the_relay() -> None:
 
 def test_heat_latch_survives_a_drowsy_spell() -> None:
     rig = Rig(demo=True)
-    assert rig.run(3, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": 31.0}))[-1] == "HEAT"
-    assert rig.run(2, ov(vision_state={"drowsy_int": 1}, desk_env={"temp_c": 29.7})) == ["DROWSY"] * 2
-    reasons = rig.run(15, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": 29.7}))
-    # the 10 s demo hold ends, and 29.7 °C is still above the 29.5 °C off point, so the fan stays on for HEAT
-    assert reasons == ["DROWSY"] * 9 + ["HEAT"] * 6
+    between_off_and_on = (SETTINGS.heat_off_c + SETTINGS.heat_on_c) / 2
+    ticks_held_after_last_drowsy = int(fusion_mod.DROWSY_HOLD_S_DEMO) - 1
+    assert rig.run(3, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": SETTINGS.heat_on_c + 1}))[-1] == "HEAT"
+    drowsy_warm = ov(vision_state={"drowsy_int": 1}, desk_env={"temp_c": between_off_and_on})
+    assert rig.run(2, drowsy_warm) == ["DROWSY"] * 2
+    reasons = rig.run(15, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": between_off_and_on}))
+    assert reasons == ["DROWSY"] * ticks_held_after_last_drowsy + ["HEAT"] * (15 - ticks_held_after_last_drowsy)
 
 
 def test_disconnected_publishes_nothing_then_resends_at_once() -> None:
@@ -239,7 +242,7 @@ NO_FACE = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None}
 
 def test_no_face_frames_never_become_the_baseline() -> None:
     rig = Rig(demo=True)
-    rig.run(4, NO_FACE)  # seated, but the camera has not found the face yet
+    rig.run(4, NO_FACE)
     assert rig.fusion.baseline is None
     rig.run(6, AWAKE_COOL)
     assert rig.fusion.baseline is not None and rig.fusion.baseline.pitch_neutral == 11.5
@@ -252,7 +255,7 @@ def test_losing_the_face_is_not_a_slouch_reading() -> None:
     rig.run(6, AWAKE_COOL)
     hunched_no_face = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None},
                          desk_env={"temp_c": 25.0, "dist_cm": 40.0})
-    rig.run(8, hunched_no_face)  # leaning in, but with no head pitch the candidate cannot be confirmed
+    rig.run(8, hunched_no_face)
     assert rig.fusion.slouch_int == 0
 
 

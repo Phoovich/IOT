@@ -101,10 +101,12 @@ class VisionState:
     phone_conf: float
     yolo_active_int: int
     fps: float
-    # Not part of the §1.3 payload. False means no face this frame, so `ear` and `head_pitch_deg` are None.
-    face_found: bool = False
     # Not part of the §1.3 payload: HEAD_DROP_DROWSY fired (already folded into drowsy_int).
     head_drop: bool = False
+
+    @property
+    def face_found(self) -> bool:
+        return self.head_pitch_deg is not None
 
 
 @dataclass(frozen=True)
@@ -389,7 +391,6 @@ class VisionPipeline:
             phone_conf=0.0,  # C3
             yolo_active_int=0,  # C3
             fps=fps,
-            face_found=reading is not None,
             head_drop=drowsy.head_drop,
         )
         return state, annotate(frame, landmarks, state)

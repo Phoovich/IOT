@@ -51,7 +51,7 @@ class FusionInput:
     node_online: bool  # desk/node/status != "offline"
     gw_online: bool  # desk/gw/status != "offline"
     drowsy_hold_remaining_s: float  # > 0 keeps a DROWSY fan on (hold >= 60 s, demo 10 s)
-    heat_latched: bool = False  # the room was hot last tick (heat_on): it stays hot down to heat_off_c
+    heat_latched: bool = False
 
 
 @dataclass(frozen=True)
@@ -66,7 +66,6 @@ def drowsy_signal(state: FusionInput) -> bool:
 
 
 def heat_on(latched: bool, temp_c: float | None) -> bool:
-    """HEAT with hysteresis: on above heat_on_c, off below heat_off_c. It follows the temperature only."""
     if temp_c is None:
         return False
     return temp_c > SETTINGS.heat_on_c or (latched and temp_c >= SETTINGS.heat_off_c)
