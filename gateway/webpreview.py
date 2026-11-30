@@ -221,7 +221,9 @@ PAGE = """<!doctype html>
 </main>
 <script>
 const $ = (id) => document.getElementById(id);
-let ended = false;
+// True once the run this page shows has ended or the server went away. The page keeps polling, and reloads
+// (which also restarts the stream) as soon as a new run answers, so a tab left open never goes stale.
+let stale = false;
 async function post(path) { try { await fetch(path, { method: "POST" }); } catch (e) {} }
 $("toggle").onclick = () => post("/toggle");
 $("stop").onclick = () => post("/stop");
@@ -229,10 +231,10 @@ function secs(done, need) {
   return done.toFixed(1) + " s / " + need + " s " + (done >= need ? "✓" : "");
 }
 async function poll() {
-  if (ended) return;
   try {
     const s = await (await fetch("/status", { cache: "no-store" })).json();
     if (!s.gate) { setTimeout(poll, 500); return; }
+    if (stale && !s.ended) { location.reload(); return; }
     const lifted = s.gate === "lifted";
     $("gate").textContent = lifted ? "LIFTED: YOLO on" : "DOCKED: YOLO off";
     $("gate_s").textContent = "in this state for " + s.gate_s.toFixed(0) + " s";
@@ -250,10 +252,19 @@ async function poll() {
     $("report").textContent = s.report;
     $("toggle").textContent = lifted ? "Dock (YOLO off)" : "Lift (YOLO on)";
     $("toggle").disabled = $("stop").disabled = s.ended;
-    if (s.ended) { ended = true; $("gate").textContent = "Run ended: " + s.verdict; $("gate_s").textContent = ""; return; }
+    if (s.ended) {
+      stale = true;
+      $("gate").textContent = "Run ended: " + s.verdict;
+      $("gate_s").textContent = "this page reloads when the next run starts";
+      setTimeout(poll, 2000);
+      return;
+    }
   } catch (e) {
-    $("gate").textContent = "disconnected (the check has stopped)";
+    stale = true;
+    $("gate").textContent = "No check running";
+    $("gate_s").textContent = "this page reloads when the next run starts";
     $("toggle").disabled = $("stop").disabled = true;
+    setTimeout(poll, 2000);
     return;
   }
   setTimeout(poll, 500);
