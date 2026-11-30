@@ -8,6 +8,7 @@ __pycache__/
 eval/data/
 *.pt
 *_ncnn_model/
+gateway/models/
 .DS_Store
 docs/report/diagrams/*.err
 .claude/settings.local.json

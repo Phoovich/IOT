@@ -1,5 +1,6 @@
-opencv-python-headless
-mediapipe
+# mediapipe>=1 pulls opencv-contrib-python. Do not add opencv-python or opencv-python-headless:
+# all three install the same cv2 module and overwrite each other.
+mediapipe>=1.2,<2
 ncnn
 numpy
 gpiozero
