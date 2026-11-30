@@ -1,0 +1,57 @@
+{
+    "dataset": "CEW",
+    "ear_threshold": 0.22,
+    "positive_class": "closed",
+    "total_images": 2423,
+    "n": 2387,
+    "accuracy": 0.902806870548806,
+    "precision": 0.836231884057971,
+    "recall": 0.9948275862068966,
+    "f1": 0.9086614173228346,
+    "detected_faces": {
+        "closed": 1160,
+        "open": 1227,
+        "total": 2387
+    },
+    "no_face": {
+        "closed": 32,
+        "open": 4,
+        "total": 36
+    },
+    "unreadable": {
+        "closed": 0,
+        "open": 0,
+        "total": 0
+    },
+    "metrics": {
+        "accuracy": 0.902806870548806,
+        "precision": 0.836231884057971,
+        "recall": 0.9948275862068966,
+        "f1": 0.9086614173228346
+    },
+    "confusion_matrix": {
+        "labels": [
+            "closed",
+            "open"
+        ],
+        "matrix": [
+            [
+                1154,
+                6
+            ],
+            [
+                226,
+                1001
+            ]
+        ],
+        "true_positive": 1154,
+        "false_negative": 6,
+        "false_positive": 226,
+        "true_negative": 1001
+    },
+    "ear_statistics": {
+        "mean": 0.1737452881051309,
+        "min": 0.006598315624518593,
+        "max": 0.44801001358987624
+    }
+}
