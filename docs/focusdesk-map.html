@@ -349,12 +349,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   <div class="view-head">
     <span class="eyebrow">Actuator · on the ESP32</span>
     <h2>KY-019 relay + USB fan</h2>
-    <p class="lede">The relay is a switch the ESP32 flips. It sits in the middle of a USB extension cable between a phone charger and the fan. The backend decides when the fan should run; the ESP32 double-checks before switching it on.</p>
+    <p class="lede">The relay is a switch the ESP32 flips. It sits between two small USB breakout boards with screw terminals: one plugs into a phone charger, the fan plugs into the other. No cutting or soldering. The backend decides when the fan should run; the ESP32 double-checks before switching it on.</p>
     <div class="pills"><span class="pill rubric">Rubric #5 actuator</span><span class="pill rubric">Rubric #8 image changes behaviour</span></div>
   </div>
   <div class="split">
     <div class="panel scroll">
-      <svg id="fanDiagram" viewBox="0 0 1000 600" style="width:100%;min-width:720px;height:auto" role="img" aria-label="Phone charger feeds a USB extension cable. The red wire goes through the relay's COM and NO terminals; the black wire goes straight through. The relay's plus and minus pins take power from the charger side. ESP32 GPIO5 drives the relay's S pin, and ESP32 GND joins the black wire. The fan plugs into the socket end.">
+      <svg id="fanDiagram" viewBox="0 0 1000 600" style="width:100%;min-width:720px;height:auto" role="img" aria-label="Phone charger feeds a USB-A male breakout board. Its 5V terminal goes through the relay's COM and NO terminals to the 5V terminal of a USB-A female breakout board; GND goes straight between the two boards. The relay's plus and minus pins take power from the charger side. ESP32 GPIO5 drives the relay's S pin, and ESP32 GND joins the black wire. The fan plugs into the female board.">
         <rect x="18" y="215" width="52" height="90" rx="8" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
         <rect x="32" y="240" width="8" height="18" rx="2" fill="var(--plastic-edge)"/><rect x="48" y="240" width="8" height="18" rx="2" fill="var(--plastic-edge)"/>
         <text x="44" y="328" text-anchor="middle" class="small">Wall</text>
@@ -362,8 +362,9 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         <text x="138" y="252" text-anchor="middle" font-weight="600">Phone</text>
         <text x="138" y="272" text-anchor="middle" font-weight="600">charger</text>
         <text x="138" y="292" text-anchor="middle" class="small">5 V</text>
-        <rect x="200" y="252" width="42" height="40" rx="5" fill="var(--metal)" stroke="var(--plastic-edge)" stroke-width="2"/>
-        <text x="221" y="318" text-anchor="middle" class="small">plug end</text>
+        <rect x="200" y="256" width="18" height="32" rx="2" fill="var(--metal)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <rect x="216" y="238" width="40" height="68" rx="5" fill="#2e9e5b" stroke="#1b5e37" stroke-width="2"/>
+        <text x="236" y="328" text-anchor="middle" class="small">USB-A</text><text x="236" y="344" text-anchor="middle" class="small">male board</text>
         <path class="wire" style="stroke:var(--w-gnd);stroke-width:6" d="M242 282 H330 V440 H740 V282 H782"/>
         <path class="wire" style="stroke:var(--w-pwr);stroke-width:6" d="M242 262 H400 V150 H540 V196"/>
         <path class="wire" style="stroke:var(--w-pwr);stroke-width:6" d="M400 262 V390 H480 V352"/>
@@ -372,10 +373,12 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         <path class="wire" style="stroke:var(--w-sig);stroke-width:6" d="M600 352 V430 A10 10 0 0 1 600 450 V500"/>
         <path class="wire" style="stroke:var(--w-gnd);stroke-width:6" d="M690 500 V440"/>
         <circle cx="400" cy="262" r="8" fill="var(--w-pwr)"/><circle cx="540" cy="440" r="8" fill="var(--w-gnd)"/><circle cx="690" cy="440" r="8" fill="var(--w-gnd)"/>
-        <text x="252" y="246" class="small">red wire (+5 V)</text>
-        <text x="345" y="470" class="small">black wire (GND), goes straight through</text>
-        <text x="612" y="112" class="small">red wire, only live when relay is ON</text>
-        <text x="330" y="140" class="small" text-anchor="middle">✂ cable cut here,</text>
+        <circle cx="242" cy="262" r="6" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/><circle cx="242" cy="282" r="6" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/>
+        <text x="242" y="252" text-anchor="middle" class="mono" style="font-size:10px;fill:#fff">5V</text><text x="242" y="302" text-anchor="middle" class="mono" style="font-size:10px;fill:#fff">GND</text>
+        <text x="262" y="246" class="small">+5 V (VBUS)</text>
+        <text x="345" y="470" class="small">GND, goes straight through</text>
+        <text x="612" y="112" class="small">+5 V, only live when relay is ON</text>
+        <text x="330" y="140" class="small" text-anchor="middle">screw terminals,</text>
         <text x="330" y="156" class="small" text-anchor="middle">relay goes in between</text>
         <rect x="440" y="192" width="220" height="168" rx="10" fill="#1a5fb4"/>
         <rect x="462" y="188" width="156" height="22" rx="4" fill="#2e9e5b"/>
@@ -396,10 +399,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         <text x="650" y="552" text-anchor="middle" class="mono ink-dim">powered by laptop USB</text>
         <text x="610" y="494" class="mono" style="fill:var(--w-sig)">GPIO5</text>
         <text x="700" y="494" class="mono small">GND</text>
-        <rect x="782" y="252" width="44" height="40" rx="5" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
-        <rect x="792" y="264" width="24" height="16" rx="2" fill="var(--plastic-edge)"/>
-        <text x="804" y="318" text-anchor="middle" class="small">socket end</text>
-        <path d="M826 272 H850 Q870 272 870 300 V330" fill="none" stroke="var(--plastic-edge)" stroke-width="5" stroke-linecap="round"/>
+        <rect x="770" y="238" width="40" height="68" rx="5" fill="#2e9e5b" stroke="#1b5e37" stroke-width="2"/>
+        <rect x="806" y="254" width="24" height="36" rx="3" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
+        <rect x="812" y="262" width="12" height="20" rx="1" fill="var(--plastic-edge)"/>
+        <circle cx="782" cy="262" r="6" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/><circle cx="782" cy="282" r="6" fill="#b8c0c8" stroke="#1b5e37" stroke-width="2"/>
+        <text x="782" y="252" text-anchor="middle" class="mono" style="font-size:10px;fill:#fff">5V</text><text x="782" y="302" text-anchor="middle" class="mono" style="font-size:10px;fill:#fff">GND</text>
+        <text x="790" y="328" text-anchor="middle" class="small">USB-A</text><text x="790" y="344" text-anchor="middle" class="small">female board</text>
+        <path d="M830 272 H850 Q870 272 870 300 V330" fill="none" stroke="var(--plastic-edge)" stroke-width="5" stroke-linecap="round"/>
         <rect x="880" y="300" width="50" height="34" rx="6" fill="var(--plastic)" stroke="var(--plastic-edge)" stroke-width="2"/>
         <rect x="900" y="250" width="10" height="52" fill="var(--plastic-edge)"/>
         <circle cx="905" cy="190" r="62" fill="var(--panel)" stroke="var(--plastic-edge)" stroke-width="3"/>
@@ -412,7 +418,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         <text x="905" y="112" text-anchor="middle" font-weight="600">USB fan</text>
         <text x="905" y="360" text-anchor="middle" class="small">plugs in here</text>
       </svg>
-      <div class="legend"><span><i style="background:var(--w-pwr)"></i>red wire, +5 V</span><span><i style="background:var(--w-gnd)"></i>black wire, GND</span><span><i style="background:var(--w-sig)"></i>signal from ESP32</span></div>
+      <div class="legend"><span><i style="background:var(--w-pwr)"></i>+5 V (VBUS)</span><span><i style="background:var(--w-gnd)"></i>GND</span><span><i style="background:var(--w-sig)"></i>signal from ESP32</span></div>
     </div>
     <div class="panel try">
       <h3>Try the fan rule</h3>
@@ -426,8 +432,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     </div>
   </div>
   <div class="cards">
-    <div class="card"><h3>What plugs into what</h3><ol><li>Phone charger into the wall.</li><li>Plug end of the USB extension cable into the charger.</li><li>Fan into the socket end of the extension cable.</li></ol></div>
-    <div class="card"><h3>Buy</h3><ul><li>USB fan with no battery that runs as soon as it's plugged in</li><li>USB extension cable, A male to A female</li></ul><p style="margin-top:8px;color:var(--muted);font-size:14px">No fan yet? A USB lamp works the same way for testing.</p></div>
+    <div class="card"><h3>What plugs into what</h3><ol><li>Phone charger into the wall.</li><li>USB-A male breakout board into the charger.</li><li>Screw wires: male 5V → relay COM, relay NO → female 5V, male GND → female GND (also to ESP32 GND). Leave D+ and D− empty.</li><li>Fan into the USB-A female breakout board.</li></ol></div>
+    <div class="card"><h3>Buy</h3><ul><li>USB fan with no battery that runs as soon as it's plugged in</li><li>USB-A male breakout board with screw terminals</li><li>USB-A female breakout board with screw terminals</li><li>A few jumper or hookup wires</li></ul><p style="margin-top:8px;color:var(--muted);font-size:14px">Search Shopee/Lazada for “USB male breakout screw terminal” and “USB female breakout screw terminal”. Alternative: cut a USB A-male to A-female extension cable and splice it in the same way, checking which wire is +5 V with a multimeter first.</p><p style="margin-top:8px;color:var(--muted);font-size:14px">No fan yet? A USB lamp works the same way for testing.</p></div>
     <div class="card"><h3>Build steps</h3><ul class="steps"><li><span class="id">H5</span><span>Relay switches the fan; 50 on/off toggles without the ESP32 restarting</span></li><li><span class="id">M5</span><span>Backend fan rule + stand-up and unplug safety tests</span></li></ul></div>
   </div>
 </section>
