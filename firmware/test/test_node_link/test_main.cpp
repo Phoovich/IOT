@@ -19,11 +19,11 @@ static void assert_state(const LinkState& want, const LinkState& got) {
   TEST_ASSERT_EQUAL(want.gw_online, got.gw_online);
 }
 
-void test_boot_state_is_all_false() {
+void test_boot_state_has_no_cmd_and_nobody_seated() {
   LinkState s;
   TEST_ASSERT_FALSE(s.cmd_on);
   TEST_ASSERT_FALSE(s.seated);
-  TEST_ASSERT_FALSE(s.gw_online);
+  TEST_ASSERT_TRUE(s.gw_online);
 }
 
 void test_fan_cmd_sets_cmd_and_time() {
@@ -60,14 +60,14 @@ void test_gw_status_offline_then_online() {
   TEST_ASSERT_TRUE(s.gw_online);
 }
 
-void test_gw_status_garbage_is_offline() {
+void test_gw_status_only_offline_blocks() {
   LinkState s;
-  apply(s, "desk/gw/status", "online", 1000);
-  apply(s, "desk/gw/status", "\"online\"", 2000);  // JSON-quoted is not the plain string
-  TEST_ASSERT_FALSE(s.gw_online);
-  apply(s, "desk/gw/status", "online", 3000);
-  apply(s, "desk/gw/status", "", 4000);  // retained message cleared
-  TEST_ASSERT_FALSE(s.gw_online);
+  apply(s, "desk/gw/status", "offline", 1000);
+  apply(s, "desk/gw/status", "", 2000);  // retained message cleared
+  TEST_ASSERT_TRUE(s.gw_online);
+  apply(s, "desk/gw/status", "offline", 3000);
+  apply(s, "desk/gw/status", "\"offline\"", 4000);  // JSON-quoted is not the plain string
+  TEST_ASSERT_TRUE(s.gw_online);
 }
 
 void test_malformed_json_leaves_state_untouched() {
@@ -111,12 +111,12 @@ void test_unknown_topic_is_noop() {
 
 int main() {
   UNITY_BEGIN();
-  RUN_TEST(test_boot_state_is_all_false);
+  RUN_TEST(test_boot_state_has_no_cmd_and_nobody_seated);
   RUN_TEST(test_fan_cmd_sets_cmd_and_time);
   RUN_TEST(test_desk_env_sets_seated_and_time);
   RUN_TEST(test_desk_env_with_null_fields_still_reads_seated);
   RUN_TEST(test_gw_status_offline_then_online);
-  RUN_TEST(test_gw_status_garbage_is_offline);
+  RUN_TEST(test_gw_status_only_offline_blocks);
   RUN_TEST(test_malformed_json_leaves_state_untouched);
   RUN_TEST(test_missing_fan_on_int_leaves_state_untouched);
   RUN_TEST(test_out_of_range_or_wrong_type_leaves_state_untouched);

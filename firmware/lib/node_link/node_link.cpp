@@ -28,11 +28,11 @@ void apply_desk_env(LinkState& s, const uint8_t* payload, size_t len, uint32_t n
   if (read_flag(payload, len, "seated_int", s.seated)) s.seated_at_ms = now_ms;
 }
 
-// Plain string, not JSON. Anything but exactly "online" (including an empty payload that
-// clears the retained message) counts as offline, so a garbled status never turns the fan on.
+// Plain string, not JSON. §1.4 says `!= "offline"`: anything else counts as online. A dead
+// gateway still keeps the fan OFF, because its seated_int goes stale after 15 s.
 void apply_gw_status(LinkState& s, const uint8_t* payload, size_t len, uint32_t) {
-  static constexpr char ONLINE[] = "online";
-  s.gw_online = len == sizeof(ONLINE) - 1 && memcmp(payload, ONLINE, len) == 0;
+  static constexpr char OFFLINE[] = "offline";
+  s.gw_online = !(len == sizeof(OFFLINE) - 1 && memcmp(payload, OFFLINE, len) == 0);
 }
 
 struct Route {
