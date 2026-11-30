@@ -441,10 +441,11 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase V — video (days 6–7)
 
-- [ ] V1 Shot list — issue #34
+- [x] V1 Shot list — issue #34 (done 2026-11-30)
   - deps: D3, E1–E4 · files: `video/shotlist.md`
   - do: md §เกณฑ์ 15 timeline, edited for X1–X3 (slouch shot = hunch toward the desk → distance drop + head tilt, no wearable; Hall dock + magnet; relay on ESP32)
   - check: table maps every rubric criterion 1–15 to ≥1 shot; demo-mode labels present (PERCLOS 10 s, slouch 5 s)
+  - evidence: `video/shotlist.md` has 20 rows that total 290 s, and every rubric criterion from 1 to 15 is in at least one row. The on-screen labels for the PERCLOS window (10 s), the fan hold (10 s) and the slouch hold (5 s) match the constants in `gateway/vision.py`, `server/backend/app/fusion.py` and `server/backend/app/slouch.py`. Thai narration, one line per row, is in `video/narration_th.md`. D3 and E1–E4 were not done when V1 was written, so every row that needs them has a fallback shot.
 - [ ] V2 Record + edit `[HUMAN]` — issue #35
   - deps: V1
   - check: `ffprobe` duration ≤ 300 s; uploaded to myCourseVille before 2026-12-02 09:00
