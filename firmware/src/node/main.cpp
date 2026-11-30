@@ -6,6 +6,7 @@
 #include "config.h"
 #include "fan_guard.h"
 #include "mpu.h"
+#include "node_link.h"
 #include "posture.h"
 #include "topics.h"
 
@@ -18,13 +19,6 @@
 WiFiClient wifi;
 PubSubClient mqtt(wifi);
 
-struct LinkState {
-  bool cmd_on = false;
-  uint32_t cmd_at_ms = 0;
-  bool seated = false;
-  uint32_t seated_at_ms = 0;
-  bool gw_online = false;
-};
 LinkState link_state;
 
 PostureWindow posture;
@@ -53,7 +47,7 @@ static void report_posture(uint32_t now) {
 }
 
 static void on_message(char* topic, byte* payload, unsigned int len) {
-  // TODO(M2): parse TOPIC_FAN_CMD, TOPIC_DESK_ENV, TOPIC_GW_STATUS into link_state
+  link_apply(link_state, topic, payload, len, millis());
 }
 
 static void ensure_connected() {
