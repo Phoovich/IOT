@@ -48,6 +48,7 @@ C4 check (crops go to eval/data/c4/, which is gitignored; they come from frames 
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import math
 import platform
@@ -93,7 +94,8 @@ READING_PITCH_DEG = 15.0  # at or above: reading/writing band, EAR threshold rel
 # Eyes closed when EAR < 0.25 x EAR_open (pitch < 15 deg). md's 0.75x flagged a glance at a phone as closed:
 # on the Pi camera (2026-11-30, one user) looking at a phone with the head level gave EAR 0.81x open (p10
 # 0.59x) and drowsy in 44% of frames, looking down at the desk 0.38x (p05 0.28x), closed eyes 0.12x (p10
-# 0.09x). Operator chose 0.25x: phone and desk 0% drowsy, closed eyes still drowsy 6 s after they close.
+# 0.09x). Operator chose 0.25x: phone and desk 0% drowsy, closed eyes still drowsy 6.1 s after they close (7.6 s
+# with the 15 s window).
 CLOSED_RATIO_STRAIGHT = 0.25
 # Eyes closed when EAR < 0.15 x EAR_open (pitch >= 15 deg). md's guess was 0.55x for 15-32 deg, but on the
 # C2 reading clip (laptop webcam, 2026-11-29) reading down gave EAR 0.26x open (p10 0.20x) and closed eyes
@@ -242,8 +244,8 @@ def eye_closed(ear: float, rel_pitch_deg: float, ear_open: float, ratios: Closed
     """Pitch-compensated closed-eye test. Looking down lowers the lids, so the threshold relaxes from 15 deg.
 
     md defines the reading band as 15-32 deg and nothing above; above 32 deg keeps the `down` ratio, which
-    is also the "low EAR" that HEAD_DROP_DROWSY needs. (Backend fusion's own head-drop check still uses
-    0.55x; it should follow CLOSED_RATIO_DOWN.)
+    is also the "low EAR" that HEAD_DROP_DROWSY needs. Backend fusion reads the Pi's drowsy_int and has no
+    closed-eye or head-drop rule of its own.
     """
     ratio = ratios.straight if rel_pitch_deg < READING_PITCH_DEG else ratios.down
     return ear < ratio * ear_open
@@ -1236,84 +1238,98 @@ def _phone_status(pipe: VisionPipeline, state: VisionState, run: PhoneRun, gate_
     }
 
 
-def _start_web(port: int | None, commands: queue.Queue[str], page: str) -> Any:
-    """The --web page (webpreview.WebPreview), or None without --web. Call it before any model loads or the camera
-    opens, so a busy port never leaves them held."""
+WEB_LINGER_S = 2.0  # after a check returns, its page serves the final status this long, so an open tab can show it
+
+
+@contextlib.contextmanager
+def _web_page(port: int | None, commands: queue.Queue[str], page: str) -> Iterator[Any]:
+    """The --web page (webpreview.WebPreview) for the length of one check, or None without --web.
+
+    Enter it before any model loads or the camera opens, so a busy port never leaves them held. When the check
+    returns, the page serves its last status for WEB_LINGER_S, then stops; when the check raises, it stops at once.
+    Either way the port is free afterwards.
+    """
     if port is None:
-        return None
+        yield None
+        return
     from webpreview import WebPreview
 
     try:
-        return WebPreview(port, commands, page)
+        preview = WebPreview(port, commands, page)
     except OSError as e:
         raise SystemExit(f"--web: cannot serve on port {port}: {e.strerror} (is another check running?)")
+    try:
+        yield preview
+    except BaseException:
+        preview.close()
+        raise
+    preview.close(linger_s=WEB_LINGER_S)
 
 
 def cmd_phone(args: argparse.Namespace) -> int:
     """C3 check. Enter in the terminal (or the --web page's button) toggles the gate, standing in for the Hall
     dock until M3."""
     keys = _stdin_lines()
-    preview = _start_web(args.web, keys, "phone")
-    # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
-    # the first lifted frame, so that frame is not a model load.
-    detector = PhoneDetector()
-    pipe = VisionPipeline(phone=detector)
-    cap = open_source(args.source)
-    live = is_camera(args.source)
-    size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
-    run = PhoneRun()
-    print(
-        f"C3 phone check. The phone starts DOCKED (YOLO off): leave it on the desk and look at the screen for "
-        f">= {PHONE_CHECK_MIN_S:g} s. Then hold it in your hand in front of the camera, as if using it, and press "
-        f"Enter (LIFTED, YOLO on); keep holding it for >= {PHONE_CHECK_MIN_S:g} s. Enter again docks it. "
-        f"Type q and Enter to finish.",
-        flush=True,
-    )
-    if preview is not None:
-        print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
-    verdict, line = "INVALID", ""
-    state: VisionState | None = None
-    gate_since = time.monotonic()
-    next_status = gate_since + 1.0
-    try:
-        for frame, ts_ms in frames(cap, live):
-            stop = False
-            while not keys.empty():
-                key = keys.get_nowait()
-                if key == "q":
-                    stop = True
+    with _web_page(args.web, keys, "phone") as preview:
+        # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
+        # the first lifted frame, so that frame is not a model load.
+        detector = PhoneDetector()
+        pipe = VisionPipeline(phone=detector)
+        cap = open_source(args.source)
+        live = is_camera(args.source)
+        size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+        run = PhoneRun()
+        print(
+            f"C3 phone check. The phone starts DOCKED (YOLO off): leave it on the desk and look at the screen for "
+            f">= {PHONE_CHECK_MIN_S:g} s. Then hold it in your hand in front of the camera, as if using it, and press "
+            f"Enter (LIFTED, YOLO on); keep holding it for >= {PHONE_CHECK_MIN_S:g} s. Enter again docks it. "
+            f"Type q and Enter to finish.",
+            flush=True,
+        )
+        if preview is not None:
+            print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
+        verdict, line = "INVALID", ""
+        state: VisionState | None = None
+        gate_since = time.monotonic()
+        next_status = gate_since + 1.0
+        try:
+            for frame, ts_ms in frames(cap, live):
+                stop = False
+                while not keys.empty():
+                    key = keys.get_nowait()
+                    if key == "q":
+                        stop = True
+                        break
+                    pipe.phone_docked = not pipe.phone_docked
+                    gate_since = time.monotonic()
+                    print(f"gate: {'DOCKED (YOLO off)' if pipe.phone_docked else 'LIFTED (YOLO on)'}", flush=True)
+                if stop:
                     break
-                pipe.phone_docked = not pipe.phone_docked
-                gate_since = time.monotonic()
-                print(f"gate: {'DOCKED (YOLO off)' if pipe.phone_docked else 'LIFTED (YOLO on)'}", flush=True)
-            if stop:
-                break
-            state, annotated = pipe.process(frame, ts_ms)
-            now = time.monotonic()
-            run.add(now, state)
-            if now >= next_status:
-                gate = f"lifted phone_conf {state.phone_conf:.2f}" if state.yolo_active_int else "docked"
-                print(f"  {gate} {now - gate_since:.0f}s fps {state.fps:.1f}", flush=True)
-                next_status = now + 1.0
+                state, annotated = pipe.process(frame, ts_ms)
+                now = time.monotonic()
+                run.add(now, state)
+                if now >= next_status:
+                    gate = f"lifted phone_conf {state.phone_conf:.2f}" if state.yolo_active_int else "docked"
+                    print(f"  {gate} {now - gate_since:.0f}s fps {state.fps:.1f}", flush=True)
+                    next_status = now + 1.0
+                    if preview is not None:
+                        verdict, line = _phone_report(run, args.source, size, detector.label)
                 if preview is not None:
-                    verdict, line = _phone_report(run, args.source, size, detector.label)
-            if preview is not None:
-                preview.publish(annotated, _phone_status(pipe, state, run, now - gate_since, verdict, line))
-            if args.show and not _show(annotated):
-                break
-    except KeyboardInterrupt:
-        pass
-    finally:
-        pipe.close()
-        cap.release()
-        cv2.destroyAllWindows()
-    verdict, line = _phone_report(run, args.source, size, detector.label)
-    if preview is not None:
-        line += " | web preview on"
-        if state is not None:
-            preview.publish(annotated, _phone_status(pipe, state, run, 0.0, verdict, line, ended=True))
-        preview.close(linger_s=2.0)  # long enough for an open page to poll the verdict
-    print(line)
+                    preview.publish(annotated, _phone_status(pipe, state, run, now - gate_since, verdict, line))
+                if args.show and not _show(annotated):
+                    break
+        except KeyboardInterrupt:
+            pass
+        finally:
+            pipe.close()
+            cap.release()
+            cv2.destroyAllWindows()
+        verdict, line = _phone_report(run, args.source, size, detector.label)
+        if preview is not None:
+            line += " | web preview on"
+            if state is not None:
+                preview.publish(annotated, _phone_status(pipe, state, run, 0.0, verdict, line, ended=True))
+        print(line)
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 
@@ -1354,85 +1370,84 @@ def cmd_crops(args: argparse.Namespace) -> int:
     through the check detector in memory; it is never written.
     """
     commands: queue.Queue[str] = queue.Queue()  # only the --web Stop button writes here; crops reads no stdin
-    preview = _start_web(args.web, commands, "crops")
-    detector = PhoneDetector()
-    pipe = VisionPipeline(phone=detector, face_detector=FaceDetector())  # models load before the camera opens
-    check = FaceDetector(min_conf=FACE_CHECK_MIN_CONF)
-    pipe.phone_docked = False
-    cap = open_source(args.source)
-    live = is_camera(args.source)
-    out_dir = Path(args.out)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    old = sorted(out_dir.glob("crop_*.jpg"))
-    for path in old:  # this command's own output from an earlier run, so the folder holds one run only
-        path.unlink()
-    if old:
-        print(f"removed {len(old)} crops of an earlier run from {out_dir}", flush=True)
-    saved: list[Path] = []
-    control_faces = refused = 0
-    print(f"C4 crop check: after {args.prep:g} s, hold the phone next to your face, close to the camera, and move "
-          f"it a little; {CROP_CHECK_N} crops go to {out_dir}. Press Ctrl+C (or q in --show) to stop early.",
-          flush=True)
-    if preview is not None:
-        print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
-    start = time.monotonic()
-    last_try = -math.inf
-    annotated = None
+    with _web_page(args.web, commands, "crops") as preview:
+        detector = PhoneDetector()
+        pipe = VisionPipeline(phone=detector, face_detector=FaceDetector())  # models load before the camera opens
+        check = FaceDetector(min_conf=FACE_CHECK_MIN_CONF)
+        pipe.phone_docked = False
+        cap = open_source(args.source)
+        live = is_camera(args.source)
+        out_dir = Path(args.out)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        old = sorted(out_dir.glob("crop_*.jpg"))
+        for path in old:  # this command's own output from an earlier run, so the folder holds one run only
+            path.unlink()
+        if old:
+            print(f"removed {len(old)} crops of an earlier run from {out_dir}", flush=True)
+        saved: list[Path] = []
+        control_faces = refused = 0
+        print(f"C4 crop check: after {args.prep:g} s, hold the phone next to your face, close to the camera, and move "
+              f"it a little; {CROP_CHECK_N} crops go to {out_dir}. Press Ctrl+C (or q in --show) to stop early.",
+              flush=True)
+        if preview is not None:
+            print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
+        start = time.monotonic()
+        last_try = -math.inf
+        annotated = None
 
-    def status(state: VisionState | None, now: float, verdict: str = "", report: str = "") -> dict[str, Any]:
-        """What the --web page shows (webpreview.CROPS_PAGE reads these keys)."""
-        return {
-            "saved": len(saved), "target": CROP_CHECK_N, "control": control_faces,
-            "min_control": CROP_CHECK_MIN_CONTROL, "refused": refused,
-            "phone_conf": state.phone_conf if state is not None else 0.0, "band": CONFIG.phone_conf_ambiguous,
-            "face": state is not None and state.face_found, "elapsed": now - start, "prep": args.prep,
-            "timeout": args.timeout, "verdict": verdict, "report": report, "ended": bool(verdict),
-        }
+        def status(state: VisionState | None, now: float, verdict: str = "", report: str = "") -> dict[str, Any]:
+            """What the --web page shows (webpreview.CROPS_PAGE reads these keys)."""
+            return {
+                "saved": len(saved), "target": CROP_CHECK_N, "control": control_faces,
+                "min_control": CROP_CHECK_MIN_CONTROL, "refused": refused,
+                "phone_conf": state.phone_conf if state is not None else 0.0, "band": CONFIG.phone_conf_ambiguous,
+                "face": state is not None and state.face_found, "elapsed": now - start, "prep": args.prep,
+                "timeout": args.timeout, "verdict": verdict, "report": report, "ended": bool(verdict),
+            }
 
-    try:
         try:
-            for frame, ts_ms in frames(cap, live):
-                state, annotated = pipe.process(frame, ts_ms)
-                now = time.monotonic()
-                if preview is not None:
-                    if any(commands.get_nowait() == "q" for _ in range(commands.qsize())):
+            try:
+                for frame, ts_ms in frames(cap, live):
+                    state, annotated = pipe.process(frame, ts_ms)
+                    now = time.monotonic()
+                    if preview is not None:
+                        if any(commands.get_nowait() == "q" for _ in range(commands.qsize())):
+                            break
+                        preview.publish(annotated, status(state, now))
+                    if (now - start >= args.prep and state.phone_box is not None
+                            and state.phone_conf >= CONFIG.phone_conf_ambiguous and now - last_try >= CROP_SPACING_S
+                            and crop_region(frame, state.phone_box)[0].size):  # a box with no area is no crop
+                        last_try = now
+                        jpeg = pipe.privacy_crop()
+                        if jpeg is None:
+                            refused += 1
+                            print(f"  refused: a face was left (phone_conf {state.phone_conf:.2f})", flush=True)
+                        else:
+                            path = out_dir / f"crop_{len(saved):02d}.jpg"
+                            path.write_bytes(jpeg)
+                            saved.append(path)
+                            control_faces += bool(check.detect(crop_region(frame, state.phone_box)[0]))
+                            print(f"  crop {len(saved)}/{CROP_CHECK_N} phone_conf {state.phone_conf:.2f}", flush=True)
+                    if len(saved) >= CROP_CHECK_N or now - start >= args.timeout:
                         break
-                    preview.publish(annotated, status(state, now))
-                if (now - start >= args.prep and state.phone_box is not None
-                        and state.phone_conf >= CONFIG.phone_conf_ambiguous and now - last_try >= CROP_SPACING_S
-                        and crop_region(frame, state.phone_box)[0].size):  # a box with no area is no crop
-                    last_try = now
-                    jpeg = pipe.privacy_crop()
-                    if jpeg is None:
-                        refused += 1
-                        print(f"  refused: a face was left (phone_conf {state.phone_conf:.2f})", flush=True)
-                    else:
-                        path = out_dir / f"crop_{len(saved):02d}.jpg"
-                        path.write_bytes(jpeg)
-                        saved.append(path)
-                        control_faces += bool(check.detect(crop_region(frame, state.phone_box)[0]))
-                        print(f"  crop {len(saved)}/{CROP_CHECK_N} phone_conf {state.phone_conf:.2f}", flush=True)
-                if len(saved) >= CROP_CHECK_N or now - start >= args.timeout:
-                    break
-                if args.show and not _show(annotated, f"crops {len(saved)}/{CROP_CHECK_N}"):
-                    break
-        except KeyboardInterrupt:
-            pass
-        faces_after = [_faces_in_file(check, p) for p in saved]  # the files as written
-    finally:
-        pipe.close()
-        check.close()
-        cap.release()
-        cv2.destroyAllWindows()
-    verdict, line = crop_verdict(len(saved), control_faces, faces_after, refused)
-    line = (f"C4 crops: host={platform.node()} model={detector.label} redact_min_conf={FACE_REDACT_MIN_CONF:g} "
-            f"check_min_conf={FACE_CHECK_MIN_CONF:g} | {line}")
-    if preview is not None:
-        line += " | web preview on"
-        if annotated is not None:
-            preview.publish(annotated, status(None, time.monotonic(), verdict, line))
-        preview.close(linger_s=2.0)  # long enough for an open page to poll the verdict
-    print(line)
+                    if args.show and not _show(annotated, f"crops {len(saved)}/{CROP_CHECK_N}"):
+                        break
+            except KeyboardInterrupt:
+                pass
+            faces_after = [_faces_in_file(check, p) for p in saved]  # the files as written
+        finally:
+            pipe.close()
+            check.close()
+            cap.release()
+            cv2.destroyAllWindows()
+        verdict, line = crop_verdict(len(saved), control_faces, faces_after, refused)
+        line = (f"C4 crops: host={platform.node()} model={detector.label} redact_min_conf={FACE_REDACT_MIN_CONF:g} "
+                f"check_min_conf={FACE_CHECK_MIN_CONF:g} | {line}")
+        if preview is not None:
+            line += " | web preview on"
+            if annotated is not None:
+                preview.publish(annotated, status(None, time.monotonic(), verdict, line))
+        print(line)
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 

@@ -721,6 +721,7 @@ class FakePreview:
         self.commands, self.page, self.stop_after = commands, page, stop_after
         self.statuses: list[dict] = []
         self.closed = False
+        self.linger_s: float | None = None  # how long the page kept serving after the check ended
 
     def urls(self) -> list[str]:
         return ["http://fake:8080/"]
@@ -731,17 +732,37 @@ class FakePreview:
             self.commands.put("q")
 
     def close(self, linger_s: float = 0.0) -> None:
-        self.closed = True
+        self.closed, self.linger_s = True, linger_s
+
+
+def record_previews(monkeypatch: pytest.MonkeyPatch, stop_after: int | None = None) -> list[FakePreview]:
+    """Replace webpreview.WebPreview with FakePreview; the list collects each page a check opens."""
+    import webpreview
+
+    previews: list[FakePreview] = []
+    monkeypatch.setattr(webpreview, "WebPreview", lambda port, commands, page: previews.append(
+        FakePreview(port, commands, page, stop_after)) or previews[-1])
+    return previews
+
+
+class FailingMesh(VideoModeMesh):
+    """A face mesh that raises on its 5th frame, standing in for any error in the middle of a check."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.frames = 0
+
+    def detect(self, frame: np.ndarray, ts_ms: int = 0) -> None:
+        self.frames += 1
+        if self.frames == 5:
+            raise RuntimeError("camera glitch")
+        return super().detect(frame, ts_ms)
 
 
 def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
         monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    import webpreview
-
     clock = [0.0]
-    previews: list[FakePreview] = []
-    monkeypatch.setattr(webpreview, "WebPreview", lambda port, keys, page: previews.append(FakePreview(port, keys, page))
-                        or previews[-1])
+    previews = record_previews(monkeypatch)
     monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, [(12.0, ""), (24.0, "q")]))
@@ -755,6 +776,7 @@ def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
 
     (preview,) = previews
     assert code == 0 and preview.closed and preview.page == "phone"
+    assert preview.linger_s > 0  # the page keeps serving a moment, so an open tab can show the verdict
     gates = [s["gate"] for s in preview.statuses]
     assert gates[0] == "docked" and gates[-1] == "lifted"
     assert any(s["verdict"] == "INVALID" for s in preview.statuses[:20])  # too short yet early in the run
@@ -762,6 +784,23 @@ def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
     assert final["ended"] and final["verdict"] == "PASS" and final["report"].endswith("| web preview on")
     out = capsys.readouterr().out.splitlines()
     assert "http://fake:8080/" in out[1] and out[-1] == final["report"]
+
+
+def test_cmd_phone_web_closes_the_page_at_once_when_the_check_fails(monkeypatch: pytest.MonkeyPatch) -> None:
+    clock = [0.0]
+    previews = record_previews(monkeypatch)
+    monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, []))
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: FakePhone())
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FailingMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+    with pytest.raises(RuntimeError, match="camera glitch"):
+        vision.cmd_phone(argparse.Namespace(source="picam", show=False, web=8080))
+
+    (preview,) = previews
+    assert preview.closed and preview.linger_s == 0.0
 
 
 def test_cmd_phone_web_on_a_busy_port_stops_before_the_camera_opens(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1019,7 +1058,7 @@ class TextureFaces:
 
 
 def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt_at: float | None = None,
-                  timeout: float = 60.0, web: int | None = None) -> tuple[int, str]:
+                  timeout: float = 60.0, web: int | None = None, mesh=FakeFaceMesh) -> tuple[int, str]:
     clock = [0.0]
     phone = FakePhone(conf=0.45)
     phone.label = "fake imgsz=320"
@@ -1031,7 +1070,7 @@ def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt
     monkeypatch.setattr(vision, "FaceDetector",
                         lambda min_conf=vision.FACE_REDACT_MIN_CONF: check if min_conf == vision.FACE_CHECK_MIN_CONF
                         else redact)
-    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FakeFaceMesh())
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: mesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
     args = argparse.Namespace(source="0", show=False, out=str(tmp_path), prep=1.0, timeout=timeout, web=web)
     code = vision.cmd_crops(args)
@@ -1041,17 +1080,12 @@ def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt
 
 def test_cmd_crops_web_shows_the_counts_and_its_stop_button_ends_the_run(
         monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
-    import webpreview
-
-    previews: list[FakePreview] = []
-    monkeypatch.setattr(webpreview, "WebPreview",
-                        lambda port, commands, page: previews.append(FakePreview(port, commands, page, stop_after=45))
-                        or previews[-1])
+    previews = record_previews(monkeypatch, stop_after=45)
 
     code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(), web=8080)
 
     (preview,) = previews
-    assert preview.page == "crops" and preview.closed
+    assert preview.page == "crops" and preview.closed and preview.linger_s > 0
     live, final = preview.statuses[:-1], preview.statuses[-1]
     assert len(live) == 45  # 3 s at 15 fps, then Stop ends the run before the next frame
     assert live[0]["saved"] == 0 and live[0]["elapsed"] < live[0]["prep"]
@@ -1060,6 +1094,18 @@ def test_cmd_crops_web_shows_the_counts_and_its_stop_button_ends_the_run(
     assert 3 <= final["saved"] <= 5 and final["ended"] and final["verdict"] == "INVALID"
     assert last == final["report"] and last.endswith("| web preview on")
     assert code == 1
+
+
+def test_cmd_crops_web_closes_the_page_at_once_when_the_check_fails(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    previews = record_previews(monkeypatch)
+
+    with pytest.raises(RuntimeError, match="camera glitch"):
+        run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(), web=8080, mesh=FailingMesh)
+
+    (preview,) = previews
+    assert preview.closed and preview.linger_s == 0.0
+    assert list(tmp_path.iterdir()) == []  # the error came before the 1 s prep ended, so no crop was saved
 
 
 def test_cmd_crops_passes_when_every_face_is_filled(monkeypatch, capsys, tmp_path: Path) -> None:
