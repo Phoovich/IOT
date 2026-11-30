@@ -50,6 +50,8 @@ def test_break_3s_resets() -> None:
 
 def test_break_2s_is_bridged() -> None:
     assert decide_slouch(after_slouch(2), BASE, hold_s=60.0) == 1
+    # hunched again after the 2 s break: the hold continues, it does not restart
+    assert decide_slouch([*after_slouch(2), PostureTick(63, 1, *HUNCHED)], BASE, hold_s=60.0) == 1
 
 
 def test_after_a_reset_the_hold_starts_again() -> None:

@@ -19,7 +19,7 @@ class Baseline:
     dist_baseline_cm: float
     pitch_neutral: float
     chair_tilt_neutral: float | None = None  # None: the chair pod was not publishing during calibration
-    ear_baseline: float | None = None  # open-eye EAR; fusion's head-drop rule needs it
+    ear_baseline: float | None = None  # open-eye EAR, kept with the session baseline (M6 /api/state)
 
 
 @dataclass(frozen=True)
@@ -70,7 +70,7 @@ def decide_slouch(window: Sequence[PostureTick], baseline: Baseline, hold_s: flo
     run_start = last_hit = None
     for tick in window:
         if is_candidate(tick, baseline):
-            if last_hit is None or tick.t_s - last_hit >= RESET_S:
+            if last_hit is None or tick.t_s - last_hit > RESET_S:
                 run_start = tick.t_s
             last_hit = tick.t_s
     if last_hit is None:
