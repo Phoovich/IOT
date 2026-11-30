@@ -288,7 +288,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - open:
     - The thresholds come from one user on the laptop webcam. Recheck them on the Pi camera (H8 #9) and with the E2b reading-down clips.
     - With synthetic landmark noise (1–2 px), solvePnP sometimes flips to the mirror pose at 50° or more past neutral, which restarts the 3 s head-drop timer; PERCLOS still fires after one window. Check the noise on the Pi camera before changing the solver.
-- [ ] C3 Hall-gated YOLO11n (YOLOv8n until X13) — issue #13
+- [x] C3 Hall-gated YOLO11n (YOLOv8n until X13) — issue #13 (done 2026-11-30)
   - deps: C1, H4 (stub the gate with a keyboard toggle until M3) · files: `gateway/vision.py`
   - do: export `yolo11n` (X13; md and the issue say `yolov8n`) to NCNN imgsz=320 on laptop, copy to RPi; class 67; run only while `phone_docked_int==0`
   - check: phone in hand → conf>0.60 in ≥8/10 frames; fps logged both states (feeds E4)
@@ -306,8 +306,18 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
     | 5 | v8n, 320 | same as 4 | 0.54 | 5/10 FAIL | 29.3 / 27.4 |
 
     Run 4 check frames: `0.83 0.87 0.73 0.61 0.70 0.78 0.73 0.78 0.84 0.65 -> >0.60 in 10/10 -> PASS`. Run 5 is the control for run 4's brighter light: light raised v8n from 0.47 to 0.54, the model change raised it to 0.77. The laptop webcam caps docked fps at about 30, so laptop fps says little about the YOLO cost; E4 numbers come from the Pi only. The ncnn decode in `vision.py` matches the ultralytics predictor on its `bus.jpg` sample to 4 decimals and to the pixel (person 0.8111, bus 0.8461 for YOLO11n at 320; also checked for v8n at 320 and 640). `pytest` 68 passed (after the code-review fixes).
+  - evidence (Pi half, 2026-11-30, Pi 5 with the CSI Camera Module 3 at 640×480 (`picam`), one user; `python vision.py phone --web` over SSH, with the page open on another device, so lifted fps includes the page's JPEG encoding on another thread; logs on the Pi in `~/c3-web-run{1,3,4}.log`):
+
+    | run | what happened | lifted conf median | check frames >0.60 | fps docked / lifted |
+    |---|---|---|---|---|
+    | 1 | camera aimed at the ceiling at the start; conf jumped between 0.00 and 0.79 | 0.29 | 1/10 FAIL | 30.0 / 24.6 |
+    | 2 | no Lift press reached the check (a tab left open from run 1 had stopped polling; fixed) | – | no result | 30.0 / – |
+    | 3 | Lift before the phone was in frame and the phone lowered before Finish; about 18 s steady at 0.65–0.84 between | 0.62 | 6/10 FAIL | 30.0 / 24.5 |
+    | 4 | pose held before Lift, Finish pressed while still holding | 0.91 (p10 0.01, >0.60 in 87%) | 9/10 PASS | 30.0 / 23.9 |
+
+    Run 4: `check frames: 0.00 0.91 0.93 0.93 0.94 0.91 0.92 0.91 0.93 0.86 -> >0.60 in 9/10 -> PASS`. Docked fps is the camera's 30 fps cap (`PicamCapture` asks for 30), not the pipeline's limit. Lifted fps 23.9–24.6 is with the web page on; E4 measures it again without `--web`. Before the Pi run, `cmd_phone` gave `picam` frames timestamp 0 and MediaPipe's VIDEO mode would reject the second frame; it now uses `is_camera()`. On the Pi, the test that runs the real export passes.
   - open:
-    - Pi half, after H8 (#9): `pip install ncnn` in the Pi venv, copy `gateway/models/yolo11n_ncnn_model/` to the Pi, run `python vision.py phone` over SSH (no `--show`), and record conf and fps in both states. Then tick this box.
+    - The pass held a pose found while watching the page. Runs 1 and 3 show that a phone partly out of frame scores 0.00, so the camera aim on the stand matters; recheck it when the stand is final (M3 #18, E3 #29).
     - The pass needed a bright room. In dim light conf drops toward the Gemini band; record it as an E5 case (dark room).
     - README, `docs/report/focusdesk_plan.typ` and the `.mmd`/`.excalidraw` sources of diagrams 01 and 04 say YOLO11n. `docs/report/focusdesk_plan.pdf`, `01_architecture.png` and `04_data_flow.png` still say YOLOv8n until someone re-exports them (Typst with TH Sarabun New, Excalidraw); P1 slides must use the new name.
 - [ ] C4 Privacy crop + face blur — issue #14
