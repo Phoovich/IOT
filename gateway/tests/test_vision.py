@@ -758,6 +758,23 @@ def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
     assert "http://fake:8080/" in out[1] and out[-1] == final["report"]
 
 
+def test_cmd_phone_web_on_a_busy_port_stops_before_the_camera_opens(monkeypatch: pytest.MonkeyPatch) -> None:
+    import socket
+
+    opened: list[str] = []
+    monkeypatch.setattr(vision, "open_source", lambda source: opened.append(source))
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: FakePhone())
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
+    monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys([0.0], []))
+    with socket.socket() as busy:
+        busy.bind(("0.0.0.0", 0))
+        busy.listen()
+        port = busy.getsockname()[1]
+        with pytest.raises(SystemExit, match=f"port {port}"):
+            vision.cmd_phone(argparse.Namespace(source="picam", show=False, web=port))
+    assert opened == []
+
+
 @pytest.mark.skipif(not (Path(vision.CONFIG.yolo_model_dir) / "model.ncnn.bin").is_file(),
                     reason="no NCNN export in CONFIG.yolo_model_dir")
 def test_the_real_ncnn_export_runs_and_sees_no_phone_in_a_grey_frame() -> None:
