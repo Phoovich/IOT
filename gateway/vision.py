@@ -1451,8 +1451,96 @@ def cmd_crops(args: argparse.Namespace) -> int:
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 
+# ---------------------------------------------------------------- E3 collection (eval/phone_eval.py reads it)
+
+E3_DIR = GATEWAY_DIR.parent / "eval" / "data" / "e3"  # gitignored: privacy crops only, never a raw frame
+E3_LABELS = GATEWAY_DIR.parent / "eval" / "labels" / "phone.csv"
+E3_HEADER = ["frame", "label", "lookalike", "yolo_conf"]
+
+
+def e3_row(name: str, label: str, lookalike: str, phone_conf: float) -> list[str]:
+    """One eval/labels/phone.csv row; lookalike is blank for phone rows."""
+    return [name, label, "" if label == "phone" else lookalike, f"{phone_conf:.4f}"]
+
+
+def cmd_e3(args: argparse.Namespace) -> int:
+    """E3: label frames for eval/phone_eval.py. YOLO stays on. After --prep s, one frame every --spacing s
+    appends a row (frame, label, lookalike, yolo_conf) to eval/labels/phone.csv; when phone_conf >= 0.30 the
+    frame's privacy_crop() (phone box + 15 %, faces filled, BlazeFace-gated) is saved in eval/data/e3/ as the
+    image Gemini will judge. A crop the gate refuses leaves the row's frame blank, as the live system would
+    send nothing. No raw frame is ever written."""
+    import csv  # noqa: PLC0415
+
+    if args.label == "no_phone" and not args.lookalike:
+        print("--lookalike is required for no_phone (calculator, pencil case, notebook, none, ...)")
+        return 2
+    labels, out = Path(args.labels), Path(args.out)
+    out.mkdir(parents=True, exist_ok=True)
+    labels.parent.mkdir(parents=True, exist_ok=True)
+    if labels.exists() and labels.stat().st_size:
+        with labels.open(newline="", encoding="utf-8") as f:
+            header = next(csv.reader(f), [])
+        if header != E3_HEADER:
+            print(f"{labels} has header {header}, want {E3_HEADER}")
+            return 2
+        new_file = False
+    else:
+        new_file = True
+    # Both models load now, so a missing one fails before the camera opens.
+    pipe = VisionPipeline(phone=PhoneDetector(), face_detector=FaceDetector())
+    pipe.phone_docked = False
+    cap = open_source(args.source)
+    live = is_camera(args.source)
+    tag = "phone" if args.label == "phone" else args.lookalike.replace(" ", "-")
+    stamp = time.strftime("%Y%m%d_%H%M%S")
+    print(f"E3 collect: {args.n} frames of label={args.label}"
+          f"{'' if args.label == 'phone' else f' lookalike={args.lookalike}'} every {args.spacing:g} s after "
+          f"{args.prep:g} s. Vary pose, distance and light between runs. Ctrl-C stops early.", flush=True)
+    n = crops = refused = 0
+    start = time.monotonic()
+    next_at = start + args.prep
+    with labels.open("a", newline="", encoding="utf-8") as f:
+        writer = csv.writer(f)
+        if new_file:
+            writer.writerow(E3_HEADER)
+        try:
+            for frame, ts_ms in frames(cap, live):
+                state, annotated = pipe.process(frame, ts_ms)
+                if args.show and not _show(annotated):
+                    break
+                now = time.monotonic()
+                if now < next_at:
+                    continue
+                next_at = now + args.spacing
+                name = ""
+                if state.phone_conf >= CONFIG.phone_conf_ambiguous:
+                    crop = pipe.privacy_crop()  # right after process()
+                    if crop is None:
+                        refused += 1
+                    else:
+                        name = f"{args.label}_{tag}_{stamp}_{n:03d}.jpg"
+                        (out / name).write_bytes(crop)
+                        crops += 1
+                writer.writerow(e3_row(name, args.label, args.lookalike, state.phone_conf))
+                f.flush()
+                n += 1
+                print(f"  {n}/{args.n} phone_conf {state.phone_conf:.2f} "
+                      f"{name or ('refused: a face was left' if state.phone_conf >= CONFIG.phone_conf_ambiguous else 'no crop (< 0.30)')}",
+                      flush=True)
+                if n >= args.n:
+                    break
+        except KeyboardInterrupt:
+            pass
+        finally:
+            pipe.close()
+            cap.release()
+            cv2.destroyAllWindows()
+    print(f"E3 collect done: {n} rows -> {labels}, {crops} crops -> {out}, {refused} refused (no crop sent)")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="C1 to C4 checks for the vision pipeline.")
+    p = argparse.ArgumentParser(description="C1 to C4 checks for the vision pipeline, and E3 collection.")
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fps", help="C1: mean fps of the EAR pipeline")
     f.add_argument("--seconds", type=float, default=60.0)
@@ -1486,9 +1574,19 @@ def main(argv: Sequence[str] | None = None) -> int:
     cr.add_argument("--timeout", type=float, default=120.0, help="give up after this many seconds")
     cr.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
                     help="serve a LAN page with the live annotated camera, crop counts and a Stop button")
+    e3 = sub.add_parser("e3", help="E3: label frames (row + privacy crop) for eval/phone_eval.py")
+    e3.add_argument("--label", required=True, choices=["phone", "no_phone"])
+    e3.add_argument("--lookalike", default="", help="no_phone: object in hand (calculator, pencil case, notebook, none)")
+    e3.add_argument("--n", type=int, default=25, help="rows to add")
+    e3.add_argument("--spacing", type=float, default=1.0, help="seconds between rows")
+    e3.add_argument("--prep", type=float, default=3.0, help="seconds before the first row")
+    e3.add_argument("--labels", default=str(E3_LABELS), help="CSV to append to (default eval/labels/phone.csv)")
+    e3.add_argument("--out", default=str(E3_DIR), help="folder for the crops (default eval/data/e3/, gitignored)")
+    e3.add_argument("--source", default=CONFIG.camera_source, help="picam (Pi CSI camera), webcam index or video file")
+    e3.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
     args = p.parse_args(argv)
     commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone,
-                "crops": cmd_crops}
+                "crops": cmd_crops, "e3": cmd_e3}
     return commands[args.cmd](args)
 
 
