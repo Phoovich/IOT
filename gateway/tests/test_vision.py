@@ -786,3 +786,297 @@ def test_the_real_ncnn_export_runs_and_sees_no_phone_in_a_grey_frame() -> None:
     assert 0.0 <= hit.conf < vision.CONFIG.phone_conf_ambiguous
     x1, y1, x2, y2 = hit.box
     assert 0 <= x1 <= x2 <= 640 and 0 <= y1 <= y2 <= 480
+
+
+# ---------------------------------------------------------------- C4 privacy crop
+
+
+def test_grow_box_grows_each_side_and_clips_to_the_frame() -> None:
+    assert vision.grow_box((100, 100, 200, 300), 0.15, (480, 640)) == (85, 70, 215, 330)
+    assert vision.grow_box((0, 10, 50, 470), 0.25, (480, 640)) == (0, 0, 62, 480)
+
+
+def test_landmark_box_spans_every_landmark_in_pixels() -> None:
+    lms = [SimpleNamespace(x=0.25, y=0.5), SimpleNamespace(x=0.5, y=0.25), SimpleNamespace(x=0.375, y=0.75)]
+    assert vision.landmark_box(lms, 640, 480) == (160, 120, 320, 360)
+
+
+def test_redact_faces_fills_every_face_box_flat_and_leaves_the_rest() -> None:
+    rng = np.random.default_rng(0)
+    img = rng.integers(0, 256, (100, 120, 3), dtype=np.uint8)
+    out = vision.redact_faces(img, [(10, 20, 40, 60), (100, 80, 200, 200)])  # the 2nd runs off the image
+    for x1, y1, x2, y2 in ((10, 20, 40, 60), (100, 80, 120, 100)):
+        region = out[y1:y2, x1:x2].reshape(-1, 3)
+        assert (region == region[0]).all()  # one flat colour, no detail left
+    assert (out[:20] == img[:20]).all() and (out[60:80, :100] == img[60:80, :100]).all()
+    assert (vision.redact_faces(img, []) == img).all()
+
+
+def test_crop_and_redact_crops_the_padded_phone_box_and_shifts_faces_into_it() -> None:
+    frame = np.zeros((480, 640, 3), np.uint8)
+    frame[100:200, 300:400] = 200  # a bright "face"
+    out = vision.crop_and_redact(frame, (280, 120, 380, 320), [(300, 100, 400, 200)])
+    assert out.shape[:2] == (260, 130)  # phone box 100 x 200 + 15% per side
+    # The face box lands at x 300-265 = 35.., y 100-90 = 10..; its fill is the face's mean (200 and the 0 it covers).
+    assert out[10, 35].tolist() == out[109, 129].tolist() != [0, 0, 0]
+    assert out[150, 10].tolist() == [0, 0, 0]
+
+
+class FakeFaceDetector:
+    """Returns a face for the whole frame (640 wide) and another for the crop area, in their own pixels."""
+
+    def __init__(self, in_frame: list | None = None, in_crop: list | None = None) -> None:
+        self.in_frame = in_frame or []
+        self.in_crop = in_crop or []
+        self.calls = 0
+        self.closed = False
+
+    def detect(self, image: np.ndarray) -> list:
+        self.calls += 1
+        return list(self.in_frame if image.shape[1] == 640 else self.in_crop)
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def test_find_faces_takes_faces_from_the_frame_and_the_crop_area_grown_in_frame_pixels() -> None:
+    det = FakeFaceDetector(in_frame=[(400, 40, 480, 120)], in_crop=[(10, 10, 50, 50)])
+    faces = vision.find_faces(np.zeros((480, 640, 3), np.uint8), (100, 100, 200, 300), det)
+    # crop area starts at (85, 70); grown by 25% per side
+    assert faces == [(380, 20, 500, 140), (85, 70, 145, 130)]
+
+
+class LandmarkMesh(FakeFaceMesh):
+    """Face mesh that returns the next item of a script per frame: landmarks or None."""
+
+    def __init__(self, script: list) -> None:
+        self.script = list(script)
+
+    def detect(self, frame: np.ndarray, ts_ms: int = 0):
+        return self.script.pop(0)
+
+
+# 478 landmarks inside the face box (320, 48)-(480, 240), two of them on its corners.
+FACE_LMS = [SimpleNamespace(x=0.5, y=0.1), SimpleNamespace(x=0.75, y=0.5)] + \
+    [SimpleNamespace(x=0.6, y=0.3) for _ in range(476)]
+
+
+def crop_faces(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Records the faces each privacy_crop() hands to crop_and_redact."""
+    seen: list = []
+    real = vision.crop_and_redact
+
+    def spy(frame, phone_box, faces):
+        seen.append(list(faces))
+        return real(frame, phone_box, faces)
+
+    monkeypatch.setattr(vision, "crop_and_redact", spy)
+    return seen
+
+
+def test_privacy_crop_is_none_while_yolo_is_off() -> None:
+    pipe = VisionPipeline(face_mesh=LandmarkMesh([FACE_LMS]), phone=FakePhone(), face_detector=FakeFaceDetector())
+    pipe.process(FRAME, 0, now=0.0)
+    assert pipe.privacy_crop() is None
+
+
+def test_privacy_crop_is_a_jpeg_of_the_padded_phone_box_with_the_landmark_face(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen = crop_faces(monkeypatch)
+    phone = FakePhone(conf=0.45)
+    phone.detect = lambda frame: PhoneHit(conf=0.45, box=(200, 200, 300, 400))
+    det = FakeFaceDetector()
+    pipe = VisionPipeline(face_mesh=LandmarkMesh([FACE_LMS]), phone=phone, face_detector=det)
+    pipe.phone_docked = False
+    pipe.process(FRAME, 0, now=0.0)
+    jpeg = pipe.privacy_crop()
+    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR)
+    assert img.shape[:2] == (260, 130)
+    assert seen == [[(280, 0, 520, 288)]]  # the landmark box (320, 48)-(480, 240) grown by 25%, clipped at y 0
+    pipe.close()
+    assert det.closed
+
+
+@pytest.mark.parametrize(("gap_s", "reused"), [(0.9, True), (1.5, False)])
+def test_a_frame_without_landmarks_reuses_the_face_box_for_1_s(
+        monkeypatch: pytest.MonkeyPatch, gap_s: float, reused: bool) -> None:
+    seen = crop_faces(monkeypatch)
+    phone = FakePhone()
+    phone.detect = lambda frame: PhoneHit(conf=0.45, box=(200, 200, 300, 400))
+    pipe = VisionPipeline(face_mesh=LandmarkMesh([FACE_LMS, None]), phone=phone, face_detector=FakeFaceDetector())
+    pipe.phone_docked = False
+    pipe.process(FRAME, 0, now=0.0)
+    pipe.process(FRAME, round(gap_s * 1000), now=gap_s)  # the phone now hides the face from the landmarker
+    assert pipe.privacy_crop() is not None
+    assert seen == [[(280, 0, 520, 288)] if reused else []]
+
+
+class ScriptedFaces:
+    """FaceDetector stand-in that returns the next item of a script per call, then no faces."""
+
+    def __init__(self, script: list) -> None:
+        self.script = list(script)
+        self.calls = 0
+
+    def detect(self, image: np.ndarray) -> list:
+        self.calls += 1
+        return self.script.pop(0) if self.script else []
+
+
+def textured(h: int = 120, w: int = 100) -> np.ndarray:
+    return np.random.default_rng(1).integers(0, 256, (h, w, 3), dtype=np.uint8)
+
+
+def test_encode_clean_sends_a_crop_with_no_face_after_one_check() -> None:
+    det = ScriptedFaces([])
+    jpeg = vision.encode_clean(textured(), det)
+    assert jpeg is not None and det.calls == 1
+    assert cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR).shape == (120, 100, 3)
+
+
+def test_encode_clean_redacts_a_face_still_found_in_the_jpeg_and_checks_again() -> None:
+    det = ScriptedFaces([[(20, 30, 60, 70)]])  # a borderline face shows up only on the JPEG
+    jpeg = vision.encode_clean(textured(), det)
+    assert jpeg is not None and det.calls == 2
+    img = cv2.imdecode(np.frombuffer(jpeg, np.uint8), cv2.IMREAD_COLOR).astype(int)
+    region = img[25:75, 15:65]  # the face grown by 25% per side, as filled before the 2nd encode
+    assert region.std(axis=(0, 1)).max() < 3  # flat, apart from JPEG noise
+
+
+def test_encode_clean_refuses_a_crop_that_keeps_showing_a_face() -> None:
+    det = ScriptedFaces([[(20, 30, 60, 70)]] * (vision.REDACT_ROUNDS + 1))
+    assert vision.encode_clean(textured(), det) is None
+    assert det.calls == vision.REDACT_ROUNDS + 1
+
+
+@pytest.mark.parametrize(
+    ("saved", "control", "after", "verdict"),
+    [
+        (20, 12, [0] * 20, "PASS"),
+        (20, 12, [0] * 19 + [1], "FAIL"),
+        (15, 12, [0] * 15, "INVALID"),  # too few crops
+        (20, 3, [0] * 20, "INVALID"),  # the redaction was hardly tested
+    ],
+)
+def test_crop_verdict(saved: int, control: int, after: list, verdict: str) -> None:
+    assert vision.crop_verdict(saved, control, after)[0] == verdict
+
+
+@pytest.mark.parametrize("source", ["0", "picam"])
+def test_cmd_crops_saves_20_crops_and_reads_them_back(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, source: str) -> None:
+    clock = [0.0]
+    phone = FakePhone(conf=0.45)
+    phone.label = "fake imgsz=320"
+    phone.detect = lambda frame: PhoneHit(conf=0.45, box=(40, 30, 80, 90))
+    det = FakeFaceDetector()
+    monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
+    monkeypatch.setattr(vision, "FaceDetector", lambda min_conf=0.2: det)
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+    args = argparse.Namespace(source=source, show=False, out=str(tmp_path), prep=1.0, timeout=60.0)
+    code = vision.cmd_crops(args)
+
+    assert sorted(p.name for p in tmp_path.iterdir()) == [f"crop_{k:02d}.jpg" for k in range(20)]
+    last = capsys.readouterr().out.splitlines()[-1]
+    # The fake detector finds no face anywhere, so the control is 0/20 and the run is invalid.
+    assert code == 1 and "saved 20/20" in last and "-> INVALID" in last
+    assert det.closed
+
+
+class TexturedWebcam(FakeWebcam):
+    """FakeWebcam with a noisy frame: a stand-in "face" that the content-based fakes below can see."""
+
+    def read(self) -> tuple[bool, np.ndarray]:
+        ok, _ = super().read()
+        return ok, np.random.default_rng(2).integers(0, 256, (120, 160, 3), dtype=np.uint8)
+
+
+class TextureFaces:
+    """Finds one face covering the whole image when it has detail (std > 20), none in a flat or filled one.
+    always=True finds it even in a flat image, so the gate can never clean the crop."""
+
+    def __init__(self, always: bool = False, never: bool = False) -> None:
+        self.always, self.never = always, never
+        self.closed = False
+
+    def detect(self, image: np.ndarray) -> list:
+        h, w = image.shape[:2]
+        found = self.always or (not self.never and image.std() > 20)
+        return [(0, 0, w, h)] if found else []
+
+    def close(self) -> None:
+        self.closed = True
+
+
+def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt_at: float | None = None,
+                  timeout: float = 60.0) -> tuple[int, str]:
+    clock = [0.0]
+    phone = FakePhone(conf=0.45)
+    phone.label = "fake imgsz=320"
+    phone.detect = lambda frame: PhoneHit(conf=0.45, box=(40, 30, 80, 90))
+    check = TextureFaces()
+    monkeypatch.setattr(vision, "open_source", lambda source: TexturedWebcam(clock, interrupt_at=interrupt_at))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
+    monkeypatch.setattr(vision, "FaceDetector",
+                        lambda min_conf=vision.FACE_REDACT_MIN_CONF: check if min_conf == vision.FACE_CHECK_MIN_CONF
+                        else redact)
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FakeFaceMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+    args = argparse.Namespace(source="0", show=False, out=str(tmp_path), prep=1.0, timeout=timeout)
+    code = vision.cmd_crops(args)
+    assert redact.closed and check.closed
+    return code, capsys.readouterr().out.splitlines()[-1]
+
+
+def test_cmd_crops_passes_when_every_face_is_filled(monkeypatch, capsys, tmp_path: Path) -> None:
+    code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces())
+    assert code == 0 and last.endswith("-> PASS (want 0/20)")
+    assert "unredacted crops with a face (in memory, never saved): 20/20" in last and "not sent: 0" in last
+
+
+def test_cmd_crops_fails_when_the_redaction_misses_a_face(monkeypatch, capsys, tmp_path: Path) -> None:
+    code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(never=True))
+    assert code == 2 and "saved crops with a face: 20/20" in last and last.endswith("-> FAIL (want 0/20)")
+
+
+def test_cmd_crops_counts_crops_the_gate_refuses(monkeypatch, capsys, tmp_path: Path) -> None:
+    code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(always=True), timeout=5.0)
+    assert code == 1 and "saved 0/20" in last and "-> INVALID" in last
+    refused = int(last.split("not sent: ")[1].split(" ")[0])
+    assert refused == 8  # one try per 0.5 s from 1 s to 5 s
+    assert list(tmp_path.iterdir()) == []  # a refused crop is never written
+
+
+def test_cmd_crops_ctrl_c_still_prints_the_result(monkeypatch, capsys, tmp_path: Path) -> None:
+    code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(), interrupt_at=4.0)
+    assert code == 1 and last.startswith("C4 crops:") and "saved 6/20" in last and "-> INVALID" in last
+
+
+def test_cmd_crops_clears_crops_of_an_earlier_run(monkeypatch, capsys, tmp_path: Path) -> None:
+    for k in (18, 19, 25):
+        (tmp_path / f"crop_{k:02d}.jpg").write_bytes(b"old")
+    (tmp_path / "notes.txt").write_text("keep")
+    run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(), interrupt_at=2.0)
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["crop_00.jpg", "crop_01.jpg", "notes.txt"]
+
+
+def test_an_unreadable_crop_counts_as_a_crop_with_a_face(tmp_path: Path) -> None:
+    bad = tmp_path / "crop_00.jpg"
+    bad.write_bytes(b"not a jpeg")
+    assert vision._faces_in_file(TextureFaces(), bad) == -1
+    verdict, line = vision.crop_verdict(20, 12, [0] * 19 + [-1])
+    assert verdict == "FAIL" and "saved crops with a face: 1/20" in line and line.count("?") == 2
+
+
+@pytest.mark.skipif(not Path(vision.CONFIG.face_detector_path).is_file(),
+                    reason="no blaze_face_short_range.tflite in gateway/models/")
+def test_the_real_face_detector_finds_no_face_in_a_grey_frame() -> None:
+    det = vision.FaceDetector()
+    try:
+        assert det.detect(np.full((480, 640, 3), 128, np.uint8)) == []
+    finally:
+        det.close()

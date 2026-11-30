@@ -35,6 +35,14 @@ class Config:
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
     )
     face_model_md5: str = "b0e7274907a1644404fef66b28dd6d85"
+    # MediaPipe Tasks FaceDetector (C4): finds the faces to redact in a privacy crop, and runs the C4 check.
+    face_detector_path: str = os.getenv(
+        "FACE_DETECTOR_PATH", str(GATEWAY_DIR / "models" / "blaze_face_short_range.tflite"))
+    face_detector_url: str = (
+        "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/"
+        "blaze_face_short_range.tflite"
+    )
+    face_detector_md5: str = "a3dd6ec31725290770b97cec0cbf94c9"
     # YOLO11n NCNN export (C3; plan §2 X13), made on the laptop with ultralytics and copied here (gitignored).
     yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", str(GATEWAY_DIR / "models" / "yolo11n_ncnn_model"))
     yolo_phone_class: int = 67
