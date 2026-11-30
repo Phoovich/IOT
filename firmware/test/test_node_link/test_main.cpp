@@ -6,7 +6,6 @@
 void setUp() {}
 void tearDown() {}
 
-// Topic literals, not the TOPIC_* macros: these are the §1.3 names the gateway and backend send.
 static void apply(LinkState& s, const char* topic, const char* payload, uint32_t now_ms) {
   link_apply(s, topic, reinterpret_cast<const uint8_t*>(payload), strlen(payload), now_ms);
 }
@@ -16,14 +15,14 @@ static void assert_state(const LinkState& want, const LinkState& got) {
   TEST_ASSERT_EQUAL_UINT32(want.cmd_at_ms, got.cmd_at_ms);
   TEST_ASSERT_EQUAL(want.seated, got.seated);
   TEST_ASSERT_EQUAL_UINT32(want.seated_at_ms, got.seated_at_ms);
-  TEST_ASSERT_EQUAL(want.gw_online, got.gw_online);
+  TEST_ASSERT_EQUAL(want.gw_reported_offline, got.gw_reported_offline);
 }
 
 void test_boot_state_has_no_cmd_and_nobody_seated() {
   LinkState s;
   TEST_ASSERT_FALSE(s.cmd_on);
   TEST_ASSERT_FALSE(s.seated);
-  TEST_ASSERT_TRUE(s.gw_online);
+  TEST_ASSERT_FALSE(s.gw_reported_offline);
 }
 
 void test_fan_cmd_sets_cmd_and_time() {
@@ -53,21 +52,21 @@ void test_desk_env_with_null_fields_still_reads_seated() {
 void test_gw_status_offline_then_online() {
   LinkState s;
   apply(s, "desk/gw/status", "online", 1000);
-  TEST_ASSERT_TRUE(s.gw_online);
+  TEST_ASSERT_FALSE(s.gw_reported_offline);
   apply(s, "desk/gw/status", "offline", 2000);
-  TEST_ASSERT_FALSE(s.gw_online);
+  TEST_ASSERT_TRUE(s.gw_reported_offline);
   apply(s, "desk/gw/status", "online", 3000);
-  TEST_ASSERT_TRUE(s.gw_online);
+  TEST_ASSERT_FALSE(s.gw_reported_offline);
 }
 
 void test_gw_status_only_offline_blocks() {
   LinkState s;
   apply(s, "desk/gw/status", "offline", 1000);
   apply(s, "desk/gw/status", "", 2000);  // retained message cleared
-  TEST_ASSERT_TRUE(s.gw_online);
+  TEST_ASSERT_FALSE(s.gw_reported_offline);
   apply(s, "desk/gw/status", "offline", 3000);
-  apply(s, "desk/gw/status", "\"offline\"", 4000);  // JSON-quoted is not the plain string
-  TEST_ASSERT_TRUE(s.gw_online);
+  apply(s, "desk/gw/status", "\"offline\"", 4000);
+  TEST_ASSERT_FALSE(s.gw_reported_offline);
 }
 
 void test_malformed_json_leaves_state_untouched() {

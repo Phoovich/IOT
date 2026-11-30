@@ -26,7 +26,6 @@ void test_stale_cmd_is_off() {
   TEST_ASSERT_FALSE(fan_guard_allows(in));
 }
 
-// §1.4 says "received <15 s ago", so exactly 15 s is already stale.
 void test_cmd_at_exactly_max_age_is_off() {
   FanGuardInput in = all_good();
   in.cmd_age_ms = 15000;

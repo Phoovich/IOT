@@ -28,7 +28,7 @@ uint32_t last_sample_ms = 0;
 uint32_t last_report_ms = 0;
 uint32_t last_mqtt_attempt_ms = 0;
 
-Debouncer hall(true, HALL_DEBOUNCE_MS);  // re-read from the pin in setup()
+Debouncer hall(true, HALL_DEBOUNCE_MS);
 
 static bool phone_docked() { return hall.level() == HALL_DOCKED_LEVEL; }
 
@@ -45,8 +45,6 @@ static void sample_sensors(uint32_t now) {
   ldr_count++;
 }
 
-// Topic 1 once per window. A window with no MPU sample is not published: a made-up tilt
-// would land in InfluxDB, while a gap shows up as STALE on the backend.
 static void report_window(uint32_t now) {
   if (now - last_report_ms < PUBLISH_PERIOD_MS) return;
   last_report_ms = now;
@@ -67,15 +65,13 @@ static void report_window(uint32_t now) {
   ldr_count = 0;
 }
 
-// Retained so a subscriber that joins later gets the current state. PubSubClient publishes
-// QoS 0 only, so connect_mqtt() republishes this on every (re)connect.
 static void publish_dock() {
   mqtt.publish(TOPIC_DOCK, phone_docked() ? "{\"phone_docked_int\":1}" : "{\"phone_docked_int\":0}", true);
 }
 
 static void sample_dock(uint32_t now) {
-  if (!hall.update(digitalRead(PIN_HALL) == HIGH, now)) return;
-  Serial.printf("docked=%d\n", phone_docked() ? 1 : 0);  // H4 counts these lines
+  if (!hall.level_changed(digitalRead(PIN_HALL) == HIGH, now)) return;
+  Serial.printf("docked=%d\n", phone_docked() ? 1 : 0);
   if (mqtt.connected()) publish_dock();
 }
 
@@ -83,8 +79,8 @@ static void on_message(char* topic, byte* payload, unsigned int len) {
   link_apply(link_state, topic, payload, len, millis());
 }
 
-// One connect attempt; blocks at most MQTT_SOCKET_TIMEOUT_S for TCP plus the same for CONNACK.
 static void connect_mqtt() {
+  digitalWrite(PIN_RELAY, LOW);
   if (!mqtt.connect(MQTT_CLIENT_ID, TOPIC_NODE_STATUS, 1, true, "offline")) {
     Serial.printf("mqtt connect failed state=%d\n", mqtt.state());
     return;
@@ -107,7 +103,7 @@ static void maintain_mqtt(uint32_t now) {
 static void apply_fan_guard() {
   const uint32_t now = millis();
   FanGuardInput in{link_state.cmd_on, now - link_state.cmd_at_ms, link_state.seated,
-                   now - link_state.seated_at_ms, link_state.gw_online, mqtt.connected()};
+                   now - link_state.seated_at_ms, !link_state.gw_reported_offline, mqtt.connected()};
   digitalWrite(PIN_RELAY, fan_guard_allows(in) ? HIGH : LOW);
 }
 
@@ -115,7 +111,7 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_RELAY, OUTPUT);
   digitalWrite(PIN_RELAY, LOW);
-  pinMode(PIN_HALL, INPUT_PULLUP);  // KY-003 runs from 3.3 V (§1.2), so the pull-up is safe
+  pinMode(PIN_HALL, INPUT_PULLUP);
   hall = Debouncer(digitalRead(PIN_HALL) == HIGH, HALL_DEBOUNCE_MS);
   analogReadResolution(12);
   if (!mpu_begin()) {
@@ -133,7 +129,7 @@ void setup() {
 }
 
 void loop() {
-  apply_fan_guard();  // first, so the relay drops the moment MQTT does, even if a connect then blocks
+  apply_fan_guard();
   maintain_mqtt(millis());
   mqtt.loop();
   const uint32_t now = millis();

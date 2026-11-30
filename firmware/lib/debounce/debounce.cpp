@@ -1,6 +1,6 @@
 #include "debounce.h"
 
-bool Debouncer::update(bool raw_level, uint32_t now_ms) {
+bool Debouncer::level_changed(bool raw_level, uint32_t now_ms) {
   if (raw_level != candidate_) {
     candidate_ = raw_level;
     candidate_since_ms_ = now_ms;

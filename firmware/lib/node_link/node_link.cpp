@@ -7,8 +7,6 @@
 
 namespace {
 
-// Reads a 0|1 `*_int` field (backend models.py: Literal[0, 1]). False when the payload is
-// not JSON or the field is missing or out of range.
 bool read_flag(const uint8_t* payload, size_t len, const char* key, bool& out) {
   JsonDocument doc;
   if (deserializeJson(doc, reinterpret_cast<const char*>(payload), len)) return false;
@@ -28,11 +26,9 @@ void apply_desk_env(LinkState& s, const uint8_t* payload, size_t len, uint32_t n
   if (read_flag(payload, len, "seated_int", s.seated)) s.seated_at_ms = now_ms;
 }
 
-// Plain string, not JSON. §1.4 says `!= "offline"`: anything else counts as online. A dead
-// gateway still keeps the fan OFF, because its seated_int goes stale after 15 s.
 void apply_gw_status(LinkState& s, const uint8_t* payload, size_t len, uint32_t) {
   static constexpr char OFFLINE[] = "offline";
-  s.gw_online = !(len == sizeof(OFFLINE) - 1 && memcmp(payload, OFFLINE, len) == 0);
+  s.gw_reported_offline = len == sizeof(OFFLINE) - 1 && memcmp(payload, OFFLINE, len) == 0;
 }
 
 struct Route {
@@ -46,7 +42,7 @@ constexpr Route ROUTES[] = {
     {TOPIC_GW_STATUS, apply_gw_status},
 };
 
-}  // namespace
+}
 
 void link_apply(LinkState& state, const char* topic, const uint8_t* payload, size_t len, uint32_t now_ms) {
   for (const Route& r : ROUTES) {

@@ -25,7 +25,5 @@ constexpr uint16_t MQTT_SOCKET_TIMEOUT_S = 2;  // TCP connect and CONNACK wait, 
 constexpr uint32_t MQTT_RETRY_MS = 2000;
 constexpr uint16_t MQTT_BUFFER_BYTES = 512;
 
-// Set in H3 from measured covered vs lit readings. If H3 finds the KY-018 reads lower in
-// brighter light, flip the comparison in light_ok(); nothing else reads LIGHT_OK_MIN.
 constexpr uint16_t LIGHT_OK_MIN = 1500;
 inline bool light_ok(uint16_t ldr_raw) { return ldr_raw >= LIGHT_OK_MIN; }
