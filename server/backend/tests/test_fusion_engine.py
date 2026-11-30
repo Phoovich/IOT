@@ -271,11 +271,13 @@ def test_calibrate_from_outside_when_auto_is_off() -> None:
                                                   "chair_lean_deg": pytest.approx(0.8)}
 
 
-def test_head_drop_switches_the_fan_on_even_if_the_pi_says_awake() -> None:
+def test_head_down_reading_stays_off_while_the_pi_says_awake() -> None:
+    # The Pi folds HEAD_DROP_DROWSY into drowsy_int (C2); reading down gives EAR ~0.26x open, so the
+    # backend must not second-guess drowsy_int from head_pitch_deg + ear.
     rig = Rig()
     rig.run(6, AWAKE_COOL)  # calibrate: pitch 11.5, ear 0.18
-    nodding = ov(vision_state={"drowsy_int": 0, "head_pitch_deg": 50.0, "ear": 0.05}, desk_env={"temp_c": 25.0})
-    assert rig.run(4, nodding) == ["OFF", "OFF", "OFF", "DROWSY"]  # 38.5° down with eyes shut, held 3 s
+    reading = ov(vision_state={"drowsy_int": 0, "head_pitch_deg": 50.0, "ear": 0.05}, desk_env={"temp_c": 25.0})
+    assert rig.run(5, reading) == ["OFF"] * 5
 
 
 def test_stop_switches_the_fan_off_now() -> None:

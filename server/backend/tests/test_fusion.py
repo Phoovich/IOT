@@ -1,17 +1,17 @@
-"""M5 fan rule (plan §1.4). decide_fan and head_drop are pure, so these tables are the spec."""
+"""M5 fan rule (plan §1.4). decide_fan is pure, so these tables are the spec."""
 
 import math
 from typing import get_args
 
 import pytest
 
-from app.fusion import FanReason, FusionInput, decide_fan, head_drop
+from app.fusion import FanReason, FusionInput, decide_fan
 from app.models import FanCmd
 from app.slouch import Baseline, PostureTick
 
 
 def base(**kw) -> FusionInput:
-    d = dict(seated_int=1, drowsy_int=0, head_drop=False, light_ok_int=1, temp_c=25.0,
+    d = dict(seated_int=1, drowsy_int=0, light_ok_int=1, temp_c=25.0,
              oldest_input_age_s=1.0, node_online=True, gw_online=True, drowsy_hold_remaining_s=0.0)
     d.update(kw)
     return FusionInput(**d)
@@ -40,9 +40,7 @@ CASES = [
     ("no_vision_reading", base(drowsy_int=None, temp_c=31.0), False, "STALE"),
     ("no_light_reading", base(light_ok_int=None, drowsy_int=1), False, "STALE"),
     ("ds18b20_null", base(temp_c=None), False, "OFF"),
-    # HEAD_DROP_DROWSY and the drowsy hold
-    ("head_drop_light", base(head_drop=True), True, "DROWSY"),
-    ("head_drop_dark", base(head_drop=True, light_ok_int=0), False, "OFF"),
+    # the drowsy hold
     ("hold_keeps_fan_on", base(drowsy_hold_remaining_s=4.0), True, "DROWSY"),
     ("hold_survives_dark", base(drowsy_hold_remaining_s=4.0, light_ok_int=0), True, "DROWSY"),
     ("hold_loses_to_away", base(drowsy_hold_remaining_s=4.0, seated_int=0), False, "AWAY"),
@@ -77,28 +75,3 @@ def test_heat_noise_around_30c_switches_once_each_way() -> None:
 
 def test_reasons_match_the_fan_cmd_payload() -> None:
     assert set(get_args(FanReason)) == set(get_args(FanCmd.model_fields["reason"].annotation))
-
-
-CAL = Baseline(dist_baseline_cm=60.0, pitch_neutral=5.0, chair_tilt_neutral=92.0, ear_baseline=0.30)
-
-
-def nod(seconds: int, pitch: float = 45.0, ear: float = 0.12) -> list[PostureTick]:
-    return [PostureTick(t, 1, 55.0, pitch, ear=ear) for t in range(seconds + 1)]
-
-
-HEAD_DROP = [
-    ("held_3s", nod(3), CAL, True),  # 40° past neutral, EAR 0.12 < 0.55 × 0.30
-    ("held_2s", nod(2), CAL, False),
-    ("exactly_35_deg", nod(3, pitch=40.0), CAL, False),  # must be more than 35°
-    ("eyes_open", nod(3, ear=0.20), CAL, False),  # reading with the head down
-    ("head_back_up", [*nod(3)[:-1], PostureTick(3, 1, 55.0, 10.0, ear=0.12)], CAL, False),
-    ("vision_gap", [*nod(5)[:3], PostureTick(3, 1, 55.0, None), *nod(5)[4:]], CAL, False),
-    ("no_ear_baseline", nod(3), Baseline(60.0, 5.0), False),
-    ("not_calibrated", nod(3), None, False),
-    ("empty", [], CAL, False),
-]
-
-
-@pytest.mark.parametrize("name,window,baseline,expected", HEAD_DROP, ids=[c[0] for c in HEAD_DROP])
-def test_head_drop(name, window, baseline, expected) -> None:
-    assert head_drop(window, baseline) is expected

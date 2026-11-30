@@ -1,6 +1,6 @@
 """Fusion (M5, docs/plan.md §1.4, §1.4b): latest readings → fan decision, slouch, posture_state, desk/fan/cmd.
 
-decide_fan and head_drop are pure (no I/O, no clock reads). `Fusion` keeps the little state the rules need
+decide_fan is pure (no I/O, no clock reads). `Fusion` keeps the little state the rules need
 (drowsy hold, HEAT latch, slouch window, calibration) and does the I/O. Once per second it reads
 `Ingest.latest`, writes one posture_state point, and publishes desk/fan/cmd when the command changes and
 every 5 s. Every publish also writes one actuator_events point (trigger_source = reason).
@@ -10,7 +10,7 @@ import logging
 import math
 import threading
 from collections import Counter, deque
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Literal, Protocol
 
@@ -37,11 +37,6 @@ FanReason = Literal["AWAY", "STALE", "DROWSY", "HEAT", "OFF"]
 TICK_S = 1.0
 DROWSY_HOLD_S = 60.0
 DROWSY_HOLD_S_DEMO = 10.0
-# HEAD_DROP_DROWSY (plan C2): head pitch > 35° past neutral, held 3 s, with low EAR. vision_state has no
-# head-drop flag, so fusion rebuilds it from head_pitch_deg + ear; "low" = below C2's strictest band, 0.55×.
-HEAD_DROP_DEG = 35.0
-HEAD_DROP_S = 3.0
-HEAD_DROP_EAR_RATIO = 0.55
 # Topics the fan rule reads. Any one older than stale_after_s, or never received, means STALE.
 FAN_INPUTS = (topics.DESK_ENV, topics.VISION_STATE, topics.POSTURE_LIGHT)
 
@@ -49,8 +44,7 @@ FAN_INPUTS = (topics.DESK_ENV, topics.VISION_STATE, topics.POSTURE_LIGHT)
 @dataclass(frozen=True)
 class FusionInput:
     seated_int: int | None  # None = no reading yet
-    drowsy_int: int | None
-    head_drop: bool
+    drowsy_int: int | None  # the Pi's verdict; C2 already folds HEAD_DROP_DROWSY into it
     light_ok_int: int | None
     temp_c: float | None  # None = no reading, or the DS18B20 reported null: HEAT cannot fire
     oldest_input_age_s: float  # age of the stalest FAN_INPUTS reading; inf if one never arrived
@@ -68,7 +62,7 @@ class FanDecision:
 
 def drowsy_signal(state: FusionInput) -> bool:
     """Drowsiness that may switch the fan on. The camera is trusted only while light_ok_int == 1."""
-    return (state.drowsy_int == 1 or state.head_drop) and state.light_ok_int == 1
+    return state.drowsy_int == 1 and state.light_ok_int == 1
 
 
 def decide_fan(state: FusionInput) -> FanDecision:
@@ -85,20 +79,6 @@ def decide_fan(state: FusionInput) -> FanDecision:
     ):
         return FanDecision(True, "HEAT")
     return FanDecision(False, "OFF")
-
-
-def head_drop(window: Sequence[PostureTick], baseline: Baseline | None) -> bool:
-    """True if every tick in the last HEAD_DROP_S has the head > HEAD_DROP_DEG down and EAR low."""
-    if baseline is None or baseline.ear_baseline is None or not window:
-        return False
-    low_ear = HEAD_DROP_EAR_RATIO * baseline.ear_baseline
-    start = None
-    for tick in reversed(window):
-        if (tick.head_pitch_deg is None or tick.ear is None or tick.ear >= low_ear
-                or tick.head_pitch_deg - baseline.pitch_neutral <= HEAD_DROP_DEG):
-            break
-        start = tick.t_s
-    return start is not None and window[-1].t_s - start >= HEAD_DROP_S
 
 
 def _status(latest: dict, topic: str) -> str | None:
@@ -196,7 +176,6 @@ class Fusion:
         state = FusionInput(
             seated_int=env.seated_int if env else None,
             drowsy_int=vis.drowsy_int if vis else None,
-            head_drop=head_drop(self._window, self.baseline),
             light_ok_int=pl.light_ok_int if pl else None,
             temp_c=env.temp_c if env else None,
             oldest_input_age_s=max(now - latest[t].received_at if t in latest else math.inf for t in FAN_INPUTS),
@@ -212,9 +191,9 @@ class Fusion:
             self._hold_until = -math.inf  # standing up or losing a device ends the hold
         self._heat = decision.reason == "HEAT"
         if decision != self.decision:
-            log.info("fan %s %s (seated=%s drowsy=%s head_drop=%s light_ok=%s temp_c=%s oldest_input=%.1fs)",
+            log.info("fan %s %s (seated=%s drowsy=%s light_ok=%s temp_c=%s oldest_input=%.1fs)",
                      "ON" if decision.on else "OFF", decision.reason, state.seated_int, state.drowsy_int,
-                     state.head_drop, state.light_ok_int, state.temp_c, state.oldest_input_age_s)
+                     state.light_ok_int, state.temp_c, state.oldest_input_age_s)
         self.decision = decision
         return decision
 
