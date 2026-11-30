@@ -1,4 +1,5 @@
-"""Temporary LAN web page for the C3 check on the headless Pi: `python vision.py phone --web 8080`.
+"""Temporary LAN web pages for the checks on the headless Pi: `python vision.py phone --web` (C3) and
+`python vision.py crops --web` (C4).
 
 The page shows the annotated camera frames as MJPEG, the live gate, phone_conf and fps, and Dock/Lift and
 Finish buttons. The buttons put the same lines into the command queue that Enter and "q" put there from the
@@ -28,8 +29,10 @@ JPEG_QUALITY = 70
 
 
 class WebPreview:
-    def __init__(self, port: int, commands: queue.Queue[str], host: str = "0.0.0.0") -> None:
+    def __init__(self, port: int, commands: queue.Queue[str], page: str = "phone", host: str = "0.0.0.0") -> None:
+        """page names the check the page shows: a key of PAGES."""
         self.commands = commands
+        self.html = PAGES[page].encode()
         self._cond = threading.Condition()
         self._frame: np.ndarray | None = None
         self._seq = 0
@@ -91,7 +94,7 @@ def _handler(preview: WebPreview) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
             if self.path == "/":
-                self._send(200, "text/html; charset=utf-8", PAGE.encode())
+                self._send(200, "text/html; charset=utf-8", preview.html)
             elif self.path == "/status":
                 self._send(200, "application/json", json.dumps(preview.status()).encode())
             elif self.path == "/stream.mjpg":
@@ -276,3 +279,106 @@ poll();
 </body>
 </html>
 """
+
+
+# The C4 page reuses the C3 page's styles; its script follows the same reconnect rules.
+CROPS_PAGE = """<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FocusDesk C4 check</title>
+<!--STYLE-->
+</head>
+<body>
+<main>
+  <section class="card">
+    <h1>FocusDesk C4: what the camera sees</h1>
+    <img src="/stream.mjpg" alt="Annotated camera frames">
+    <p class="muted">The stream is not saved. The crops are saved on the Pi only, with faces filled, in
+      eval/data/c4/ (gitignored). Anyone on this network can open this page while the check runs.</p>
+  </section>
+  <section style="display:grid; gap:16px; align-content:start">
+    <div class="card">
+      <div class="gate" id="phase">connecting…</div>
+      <div class="muted" id="time"></div>
+      <div class="big" id="saved">–</div>
+      <div class="muted">crops saved</div>
+      <div class="row"><button id="stop" disabled>Stop</button></div>
+    </div>
+    <div class="card">
+      <table>
+        <tr><td>phone_conf now (crop needs &ge; <span id="band">0.30</span>)</td><td id="conf">–</td></tr>
+        <tr><td>face in frame now</td><td id="face">–</td></tr>
+        <tr><td>crops with a face before redaction</td><td id="control">–</td></tr>
+        <tr><td>refused (a face was left, not sent)</td><td id="refused">–</td></tr>
+        <tr><td>verdict</td><td id="verdict">–</td></tr>
+      </table>
+      <pre id="report" class="muted"></pre>
+    </div>
+    <div class="card muted">
+      <ol>
+        <li>Sit as at the desk, face in view. Wait for "saving crops".</li>
+        <li>Hold the phone next to your face, close to the camera, and move it a little. A crop is saved each
+          time phone_conf is at least 0.30, at most two a second.</li>
+        <li>The check stops at 20 crops and counts faces in the saved files. It passes with 0 faces, and needs
+          at least 10 crops that had a face before redaction.</li>
+      </ol>
+    </div>
+  </section>
+</main>
+<script>
+const $ = (id) => document.getElementById(id);
+let stale = false;
+let lastVerdict = "";
+$("stop").onclick = async () => { try { await fetch("/stop", { method: "POST" }); } catch (e) {} };
+async function poll() {
+  try {
+    const s = await (await fetch("/status", { cache: "no-store" })).json();
+    if (s.saved === undefined) { setTimeout(poll, 500); return; }
+    if (stale && !s.ended) { location.reload(); return; }
+    const saving = s.elapsed >= s.prep;
+    $("phase").textContent = saving ? "Saving crops" : "Get ready";
+    $("time").textContent = saving
+      ? "running for " + s.elapsed.toFixed(0) + " s, stops after " + s.timeout.toFixed(0) + " s"
+      : "saving starts in " + (s.prep - s.elapsed).toFixed(0) + " s";
+    $("saved").textContent = s.saved + " / " + s.target;
+    $("saved").className = "big " + (s.saved >= s.target ? "ok" : "");
+    $("band").textContent = s.band.toFixed(2);
+    const conf = $("conf");
+    conf.textContent = s.phone_conf.toFixed(2);
+    conf.className = s.phone_conf >= s.band ? "ok" : "bad";
+    $("face").textContent = s.face ? "yes" : "no";
+    $("face").className = s.face ? "ok" : "warn";
+    $("control").textContent = s.control + " / need " + s.min_control + (s.control >= s.min_control ? " ✓" : "");
+    $("refused").textContent = s.refused;
+    const v = $("verdict");
+    v.textContent = s.verdict || "after 20 crops";
+    v.className = s.verdict === "PASS" ? "ok" : s.verdict === "FAIL" ? "bad" : s.verdict ? "warn" : "muted";
+    $("report").textContent = s.report;
+    $("stop").disabled = s.ended;
+    if (s.ended) {
+      stale = true;
+      lastVerdict = s.verdict;
+      $("phase").textContent = "Run ended: " + s.verdict;
+      $("time").textContent = "this page reloads when the next run starts";
+      setTimeout(poll, 2000);
+      return;
+    }
+  } catch (e) {
+    stale = true;
+    $("phase").textContent = lastVerdict ? "Run ended: " + lastVerdict : "No check running";
+    $("time").textContent = "this page reloads when the next run starts";
+    $("stop").disabled = true;
+    setTimeout(poll, 2000);
+    return;
+  }
+  setTimeout(poll, 500);
+}
+poll();
+</script>
+</body>
+</html>
+""".replace("<!--STYLE-->", PAGE[PAGE.index("<style>"):PAGE.index("</style>") + len("</style>")])
+
+PAGES = {"phone": PAGE, "crops": CROPS_PAGE}

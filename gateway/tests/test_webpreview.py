@@ -42,6 +42,17 @@ def test_the_stream_sends_the_published_frame_as_jpeg(preview: WebPreview) -> No
     assert jpg[:2] == b"\xff\xd8" and jpg[-2:] == b"\xff\xd9"  # JPEG start and end markers
 
 
+def test_each_check_gets_its_own_page() -> None:
+    crops = WebPreview(0, queue.Queue(), page="crops", host="127.0.0.1")
+    try:
+        body = request(crops, "GET", "/").read()
+    finally:
+        crops.close()
+    assert b"C4" in body and b"/stream.mjpg" in body and b"<style>" in body
+    with pytest.raises(KeyError):
+        WebPreview(0, queue.Queue(), page="nope", host="127.0.0.1")
+
+
 def test_the_buttons_send_the_same_lines_as_the_terminal(preview: WebPreview) -> None:
     assert request(preview, "POST", "/toggle").status == 204
     assert request(preview, "POST", "/stop").status == 204
