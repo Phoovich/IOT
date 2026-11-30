@@ -1,0 +1,13 @@
+frame,label,lookalike,yolo_conf
+phone_1.jpg,phone,,0.82
+phone_2.jpg,phone,,0.55
+phone_3.jpg,phone,,0.41
+phone_4.jpg,phone,,0.25
+phone_5.jpg,phone,,0.48
+,phone,,0.44
+calculator.jpg,no_phone,calculator,0.52
+notebook.jpg,no_phone,notebook,0.33
+pencil_case.jpg,no_phone,pencil case,0.18
+eraser.jpg,no_phone,eraser,0.36
+ruler.jpg,no_phone,ruler,0.05
+,no_phone,none,0.0
