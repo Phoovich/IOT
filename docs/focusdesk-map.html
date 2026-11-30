@@ -488,7 +488,8 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
         note: 'up to 0.8 m of twisted cable · SDA and SCL each twisted with a GND wire'
       },
       facts: [
-        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>chair_tilt_deg</code> (backrest lean) and <code>motion_rms</code> (how much you move).'],
+        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: raw <code>chair_tilt_deg</code> and <code>motion_rms</code> (fidget level: std dev of the acceleration size over each 1 s window).'],
+        ['Mounting and lean', 'Clip the pod with the GY-521 X arrow pointing straight up the backrest. Upright then reads about 90°, and leaning back lowers it. The ESP32 sends the raw angle. When you press Calibrate, the backend stores the upright angle for this session and reports <code>chair_lean_deg</code> (0 = upright, positive = leaning back) in <code>posture_state</code>. Re-clipping changes the angle, so it re-baselines every session.'],
         ['What it does not do', 'It doesn’t decide slouching or the fan. Slouch comes from the HC-SR04 and the camera. The chair data goes to the dashboard and the Gemini coach.']
       ],
       steps: [['H1', 'I2C scan shows 0x68 in 10 of 10 scans over the long cable'], ['H2', 'Tilt reads within ±3° at 20°; fidgeting reads at least 3× higher than sitting still']],
@@ -622,14 +623,18 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     '<text x="20" y="24" class="small" id="mpu-lbl">backrest</text></svg>' +
     '<div class="ctrl"><label for="mpu-tilt">Backrest lean <output id="mpu-tilt-o"></output></label><input type="range" id="mpu-tilt" min="0" max="35" value="8"></div>' +
     '<label class="check"><input type="checkbox" id="mpu-fidget"> Fidgeting</label>' +
-    '<pre class="payload" id="mpu-p"></pre>';
-  var fidgetT = 0;
+    '<pre class="payload" id="mpu-p"></pre>' +
+    '<p class="lede" style="margin:0;font-size:14px" id="mpu-lean"></p>';
+  var MPU_NEUTRAL = 90.0; // example upright angle stored by Calibrate
   function mpu() {
     var t = +$('mpu-tilt').value, f = $('mpu-fidget').checked;
     $('mpu-tilt-o').textContent = t + '°';
     $('mpu-back').setAttribute('transform', 'rotate(' + (-t) + ' 152 140)');
     var rms = f ? 0.085 : 0.012;
-    $('mpu-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: +t.toFixed(1), motion_rms: rms, ldr_raw: 2150, light_ok_int: 1 });
+    var raw = MPU_NEUTRAL - t;
+    var lean = Math.abs(MPU_NEUTRAL) - Math.abs(raw);
+    $('mpu-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: +raw.toFixed(1), motion_rms: rms, ldr_raw: 2150, light_ok_int: 1 });
+    $('mpu-lean').innerHTML = 'Backend, with upright calibrated at ' + MPU_NEUTRAL.toFixed(1) + '°: <code>chair_lean_deg = ' + lean.toFixed(1) + '</code> (written to <code>posture_state</code>).';
   }
   $('mpu-tilt').addEventListener('input', mpu); $('mpu-fidget').addEventListener('change', mpu); mpu();
 
@@ -644,7 +649,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     var ok = raw >= 1500 ? 1 : 0;
     $('ldr-l-o').textContent = l < 15 ? 'dark' : l < 40 ? 'dim' : l < 75 ? 'normal' : 'bright';
     $('ldr-v').innerHTML = ok ? badge('good', 'light OK: camera trusted') : badge('bad', 'too dark: drowsy fan rule paused');
-    $('ldr-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: 4.2, motion_rms: 0.031, ldr_raw: raw, light_ok_int: ok });
+    $('ldr-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: 88.4, motion_rms: 0.031, ldr_raw: raw, light_ok_int: ok });
   }
   $('ldr-l').addEventListener('input', ldr); ldr();
 
@@ -763,7 +768,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 
   // ---------- topic explorer ----------
   var TOPICS = [
-    { n: '1', t: 'desk/node/posture_light', pub: 'esp', sub: ['be'], rate: 'every 1 s', qos: 'QoS 0', p: '{"chair_tilt_deg":4.2,"motion_rms":0.031,"ldr_raw":2150,"light_ok_int":1}', why: 'Chair lean, fidgeting and room light from the chair-side node.' },
+    { n: '1', t: 'desk/node/posture_light', pub: 'esp', sub: ['be'], rate: 'every 1 s', qos: 'QoS 0', p: '{"chair_tilt_deg":88.4,"motion_rms":0.031,"ldr_raw":2150,"light_ok_int":1}', why: 'Chair lean, fidgeting and room light from the chair-side node.' },
     { n: '2', t: 'desk/node/dock', pub: 'esp', sub: ['rpi', 'be'], rate: 'when it changes', qos: 'QoS 1, retained', p: '{"phone_docked_int":0}', why: 'Phone on or off the dock. The Pi only runs YOLO while the phone is off.' },
     { n: '3', t: 'desk/gw/desk_env', pub: 'rpi', sub: ['be', 'esp'], rate: 'every 2 s', qos: 'QoS 0', p: '{"dist_cm":54.2,"seated_int":1,"too_close_int":0,"temp_c":31.1}', why: 'Distance, seated and temperature. The ESP32 also listens, so it can keep the fan off when nobody is sitting.' },
     { n: '4', t: 'desk/vision/state', pub: 'rpi', sub: ['be'], rate: 'about every 1 s', qos: 'QoS 0', p: '{"ear":0.18,"head_pitch_deg":11.5,"perclos":0.36,"drowsy_int":1,"phone_conf":0.47,"yolo_active_int":1,"fps":7.4}', why: 'What the camera sees: eye closure, head angle, drowsiness and phone.' },
