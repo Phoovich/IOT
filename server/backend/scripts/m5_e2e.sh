@@ -4,7 +4,7 @@
 #   bash server/backend/scripts/m5_e2e.sh [out_dir]      # from anywhere; Docker running, .env at the repo root
 #
 # Rebuilds and starts the stack, records desk/fan/cmd with mosquitto_sub while the fake devices play
-# 8 scenarios (~3 min), stops the backend while the fan is on, then queries InfluxDB and runs pytest in the
+# the scenarios below, stops the backend while the fan is on, then queries InfluxDB and runs pytest in the
 # backend image. Everything goes to out_dir (default ${TMPDIR:-/tmp}/m5_e2e) and a summary is printed.
 # Works in Git Bash on Windows, macOS and Linux.
 set -u
@@ -38,10 +38,15 @@ log "backend session_id=$SESSION"
 SUB=$!
 sleep 3
 
+log "S0 seated, no face (ear and head_pitch_deg null): no baseline yet, fan OFF"
+pub --duration 8 --set vision_state.drowsy_int=0 --set desk_env.temp_c=25 --set vision_state.ear=null \
+    --set vision_state.head_pitch_deg=null
 log "S1 upright, drowsy with light (the plan 1.3 samples): auto-calibrate, DROWSY"
 pub --duration 15
 log "S2 awake, seated, hot (temp_c ~31.1): HEAT"
 pub --duration 15 --set vision_state.drowsy_int=0
+log "S2b awake, 29.7 C right after S2: HEAT stays on (latched until below 29.5 C)"
+pub --duration 10 --set vision_state.drowsy_int=0 --set desk_env.temp_c=29.7
 log "S3 hunched (dist_cm 40, head_pitch_deg 25 vs baseline ~54 / ~11.5): slouch_int 1 after 5 s, fan OFF"
 pub --duration 15 --set vision_state.drowsy_int=0 --set desk_env.temp_c=25 --set desk_env.dist_cm=40 \
     --set vision_state.head_pitch_deg=25

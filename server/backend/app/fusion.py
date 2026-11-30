@@ -51,7 +51,7 @@ class FusionInput:
     node_online: bool  # desk/node/status != "offline"
     gw_online: bool  # desk/gw/status != "offline"
     drowsy_hold_remaining_s: float  # > 0 keeps a DROWSY fan on (hold >= 60 s, demo 10 s)
-    heat_latched: bool = False  # the fan is on for HEAT now: it stays on down to heat_off_c
+    heat_latched: bool = False
 
 
 @dataclass(frozen=True)
@@ -65,6 +65,12 @@ def drowsy_signal(state: FusionInput) -> bool:
     return state.drowsy_int == 1 and state.light_ok_int == 1
 
 
+def heat_on(latched: bool, temp_c: float | None) -> bool:
+    if temp_c is None:
+        return False
+    return temp_c > SETTINGS.heat_on_c or (latched and temp_c >= SETTINGS.heat_off_c)
+
+
 def decide_fan(state: FusionInput) -> FanDecision:
     """§1.4, first match wins."""
     if state.seated_int == 0:
@@ -74,9 +80,7 @@ def decide_fan(state: FusionInput) -> FanDecision:
         return FanDecision(False, "STALE")
     if drowsy_signal(state) or state.drowsy_hold_remaining_s > 0:
         return FanDecision(True, "DROWSY")
-    if state.temp_c is not None and (
-        state.temp_c > SETTINGS.heat_on_c or (state.heat_latched and state.temp_c >= SETTINGS.heat_off_c)
-    ):
+    if heat_on(state.heat_latched, state.temp_c):
         return FanDecision(True, "HEAT")
     return FanDecision(False, "OFF")
 
@@ -189,7 +193,7 @@ class Fusion:
             self._hold_until = now + self.drowsy_hold_s  # re-armed while drowsiness is still seen
         elif decision.reason in ("AWAY", "STALE"):
             self._hold_until = -math.inf  # standing up or losing a device ends the hold
-        self._heat = decision.reason == "HEAT"
+        self._heat = heat_on(self._heat, state.temp_c)
         if decision != self.decision:
             log.info("fan %s %s (seated=%s drowsy=%s light_ok=%s temp_c=%s oldest_input=%.1fs)",
                      "ON" if decision.on else "OFF", decision.reason, state.seated_int, state.drowsy_int,

@@ -94,17 +94,19 @@ class Landmark(Protocol):
 
 @dataclass
 class VisionState:
-    ear: float
-    head_pitch_deg: float
+    ear: float | None
+    head_pitch_deg: float | None
     perclos: float
     drowsy_int: int
     phone_conf: float
     yolo_active_int: int
     fps: float
-    # Not part of the §1.3 payload. False means no face this frame, so `ear` and `head_pitch_deg` are 0.0.
-    face_found: bool = False
     # Not part of the §1.3 payload: HEAD_DROP_DROWSY fired (already folded into drowsy_int).
     head_drop: bool = False
+
+    @property
+    def face_found(self) -> bool:
+        return self.head_pitch_deg is not None
 
 
 @dataclass(frozen=True)
@@ -380,7 +382,7 @@ class VisionPipeline:
         pitch = head_pitch_deg(landmarks, w, h) if landmarks is not None else None
         reading = (ear_from_landmarks(landmarks, w, h), pitch) if landmarks is not None and pitch is not None else None
         drowsy = self._drowsiness.update(ts_ms / 1000, reading)
-        ear, pitch_out = reading if reading is not None else (0.0, 0.0)
+        ear, pitch_out = reading if reading is not None else (None, None)
         state = VisionState(
             ear=ear,
             head_pitch_deg=pitch_out,
@@ -389,7 +391,6 @@ class VisionPipeline:
             phone_conf=0.0,  # C3
             yolo_active_int=0,  # C3
             fps=fps,
-            face_found=reading is not None,
             head_drop=drowsy.head_drop,
         )
         return state, annotate(frame, landmarks, state)

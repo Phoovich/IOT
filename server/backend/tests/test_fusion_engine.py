@@ -12,6 +12,7 @@ import pytest
 
 from app import fusion as fusion_mod
 from app import topics
+from app.config import SETTINGS
 from app.fusion import Fusion
 from app.mqtt_ingest import Ingest
 from app.slouch import Baseline
@@ -176,6 +177,17 @@ def test_heat_noise_does_not_flap_the_relay() -> None:
     assert changes(published) == 2  # OFF → HEAT → OFF, the rest are 5 s refreshes
 
 
+def test_heat_latch_survives_a_drowsy_spell() -> None:
+    rig = Rig(demo=True)
+    between_off_and_on = (SETTINGS.heat_off_c + SETTINGS.heat_on_c) / 2
+    ticks_held_after_last_drowsy = int(fusion_mod.DROWSY_HOLD_S_DEMO) - 1
+    assert rig.run(3, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": SETTINGS.heat_on_c + 1}))[-1] == "HEAT"
+    drowsy_warm = ov(vision_state={"drowsy_int": 1}, desk_env={"temp_c": between_off_and_on})
+    assert rig.run(2, drowsy_warm) == ["DROWSY"] * 2
+    reasons = rig.run(15, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": between_off_and_on}))
+    assert reasons == ["DROWSY"] * ticks_held_after_last_drowsy + ["HEAT"] * (15 - ticks_held_after_last_drowsy)
+
+
 def test_disconnected_publishes_nothing_then_resends_at_once() -> None:
     rig = Rig(publisher=FakePublisher(connected=False))
     rig.run(3)
@@ -223,6 +235,28 @@ def test_auto_calibration_slouch_and_recovery() -> None:
     assert posture[-1] == {"slouch_int": 0, "dist_delta_cm": pytest.approx(0.0), "chair_lean_deg": pytest.approx(0.0)}
     assert all(tags is None for _, tags in rig.points("posture_state"))
     assert {c["reason"] for c in rig.cmds()} == {"OFF"}  # slouch is logged, it never drives the fan
+
+
+NO_FACE = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None}, desk_env={"temp_c": 25.0})
+
+
+def test_no_face_frames_never_become_the_baseline() -> None:
+    rig = Rig(demo=True)
+    rig.run(4, NO_FACE)
+    assert rig.fusion.baseline is None
+    rig.run(6, AWAKE_COOL)
+    assert rig.fusion.baseline is not None and rig.fusion.baseline.pitch_neutral == 11.5
+    no_face_points = [fields for fields, _ in rig.points("vision_state")][:4]
+    assert all(f["ear"] is None and f["head_pitch_deg"] is None for f in no_face_points)
+
+
+def test_losing_the_face_is_not_a_slouch_reading() -> None:
+    rig = Rig(demo=True)
+    rig.run(6, AWAKE_COOL)
+    hunched_no_face = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None},
+                         desk_env={"temp_c": 25.0, "dist_cm": 40.0})
+    rig.run(8, hunched_no_face)
+    assert rig.fusion.slouch_int == 0
 
 
 def test_gateway_lwt_offline_stops_posture_at_once() -> None:
