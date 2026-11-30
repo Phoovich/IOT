@@ -1451,8 +1451,69 @@ def cmd_crops(args: argparse.Namespace) -> int:
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 
+# ---------------------------------------------------------------- M7 stream to the backend
+
+
+def cmd_stream(args: argparse.Namespace) -> int:
+    """M7 on the Pi: annotated frames to /api/upload-frame every 1.5 s, privacy crops of ambiguous phones
+    (0.30-0.60) to /api/verify-phone. Until M3 wires desk/node/dock, Enter toggles the dock (YOLO gate), q ends.
+    No frame or crop is saved; only privacy_crop() output is sent for Gemini."""
+    from backend_client import BackendClient  # httpx only here: the C1-C4 checks do not need it
+
+    keys = _stdin_lines()
+    # Both models load now, so a missing one fails before the camera opens (C4 note for M7).
+    pipe = VisionPipeline(phone=PhoneDetector(), face_detector=FaceDetector())
+    pipe.phone_docked = not args.lifted
+    client = BackendClient(args.backend).start()
+    cap = open_source(args.source)
+    live = is_camera(args.source)
+    print(f"M7 stream → {args.backend} (frames every {CONFIG.frame_upload_period_s:g} s, crops when "
+          f"{CONFIG.phone_conf_ambiguous:.2f} <= phone_conf <= {CONFIG.phone_conf_confirm:.2f}). "
+          f"Gate {'LIFTED' if args.lifted else 'DOCKED'}: Enter toggles it, q + Enter ends.", flush=True)
+    start = time.monotonic()
+    next_status = start + 5.0
+    state: VisionState | None = None
+    try:
+        for frame, ts_ms in frames(cap, live):
+            stop = False
+            while not keys.empty():
+                if keys.get_nowait() == "q":
+                    stop = True
+                    break
+                pipe.phone_docked = not pipe.phone_docked
+                print(f"gate: {'DOCKED (YOLO off)' if pipe.phone_docked else 'LIFTED (YOLO on)'}", flush=True)
+            if stop:
+                break
+            state, annotated = pipe.process(frame, ts_ms)
+            now = time.monotonic()
+            if client.want_frame(now):
+                ok, buf = cv2.imencode(".jpg", annotated, [cv2.IMWRITE_JPEG_QUALITY, 70])
+                if ok:
+                    client.offer_frame(buf.tobytes(), now)
+            if client.want_crop(state.phone_conf, now):
+                crop = pipe.privacy_crop()  # right after process(); None = a face is left, send nothing
+                client.counts["crop_refused" if crop is None else "crop_offered"] += 1
+                if crop is not None:
+                    client.offer_crop(crop, now)
+            if now >= next_status:
+                print(f"  {now - start:.0f}s fps {state.fps:.1f} phone_conf {state.phone_conf:.2f} "
+                      f"sent {dict(client.counts)} last verdict {client.last_verdict}", flush=True)
+                next_status = now + 5.0
+            if args.seconds and now - start >= args.seconds:
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pipe.close()
+        cap.release()
+        client.close()
+    print(f"M7 stream done after {time.monotonic() - start:.0f}s: {dict(client.counts)} "
+          f"last verdict {client.last_verdict}")
+    return 0
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="C1 to C4 checks for the vision pipeline.")
+    p = argparse.ArgumentParser(description="C1 to C4 checks for the vision pipeline, and the M7 stream.")
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fps", help="C1: mean fps of the EAR pipeline")
     f.add_argument("--seconds", type=float, default=60.0)
@@ -1486,9 +1547,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     cr.add_argument("--timeout", type=float, default=120.0, help="give up after this many seconds")
     cr.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
                     help="serve a LAN page with the live annotated camera, crop counts and a Stop button")
+    st = sub.add_parser("stream", help="M7: annotated frames and privacy crops to the backend")
+    st.add_argument("--backend", default=CONFIG.backend_url, help="backend base URL, e.g. http://<laptop>:8000")
+    st.add_argument("--source", default=CONFIG.camera_source, help="picam (Pi CSI camera), webcam index or video file")
+    st.add_argument("--lifted", action="store_true", help="start with the phone lifted (YOLO on)")
+    st.add_argument("--seconds", type=float, default=0.0, help="stop after this many seconds (0 = until q)")
     args = p.parse_args(argv)
     commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone,
-                "crops": cmd_crops}
+                "crops": cmd_crops, "stream": cmd_stream}
     return commands[args.cmd](args)
 
 
