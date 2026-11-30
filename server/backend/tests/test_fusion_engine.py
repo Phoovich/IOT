@@ -176,6 +176,15 @@ def test_heat_noise_does_not_flap_the_relay() -> None:
     assert changes(published) == 2  # OFF → HEAT → OFF, the rest are 5 s refreshes
 
 
+def test_heat_latch_survives_a_drowsy_spell() -> None:
+    rig = Rig(demo=True)
+    assert rig.run(3, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": 31.0}))[-1] == "HEAT"
+    assert rig.run(2, ov(vision_state={"drowsy_int": 1}, desk_env={"temp_c": 29.7})) == ["DROWSY"] * 2
+    reasons = rig.run(15, ov(vision_state={"drowsy_int": 0}, desk_env={"temp_c": 29.7}))
+    # the 10 s demo hold ends, and 29.7 °C is still above the 29.5 °C off point, so the fan stays on for HEAT
+    assert reasons == ["DROWSY"] * 9 + ["HEAT"] * 6
+
+
 def test_disconnected_publishes_nothing_then_resends_at_once() -> None:
     rig = Rig(publisher=FakePublisher(connected=False))
     rig.run(3)
@@ -223,6 +232,28 @@ def test_auto_calibration_slouch_and_recovery() -> None:
     assert posture[-1] == {"slouch_int": 0, "dist_delta_cm": pytest.approx(0.0), "chair_lean_deg": pytest.approx(0.0)}
     assert all(tags is None for _, tags in rig.points("posture_state"))
     assert {c["reason"] for c in rig.cmds()} == {"OFF"}  # slouch is logged, it never drives the fan
+
+
+NO_FACE = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None}, desk_env={"temp_c": 25.0})
+
+
+def test_no_face_frames_never_become_the_baseline() -> None:
+    rig = Rig(demo=True)
+    rig.run(4, NO_FACE)  # seated, but the camera has not found the face yet
+    assert rig.fusion.baseline is None
+    rig.run(6, AWAKE_COOL)
+    assert rig.fusion.baseline is not None and rig.fusion.baseline.pitch_neutral == 11.5
+    no_face_points = [fields for fields, _ in rig.points("vision_state")][:4]
+    assert all(f["ear"] is None and f["head_pitch_deg"] is None for f in no_face_points)  # to_point drops None
+
+
+def test_losing_the_face_is_not_a_slouch_reading() -> None:
+    rig = Rig(demo=True)
+    rig.run(6, AWAKE_COOL)
+    hunched_no_face = ov(vision_state={"drowsy_int": 0, "ear": None, "head_pitch_deg": None},
+                         desk_env={"temp_c": 25.0, "dist_cm": 40.0})
+    rig.run(8, hunched_no_face)  # leaning in, but with no head pitch the candidate cannot be confirmed
+    assert rig.fusion.slouch_int == 0
 
 
 def test_gateway_lwt_offline_stops_posture_at_once() -> None:
