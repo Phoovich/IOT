@@ -1,4 +1,5 @@
-"""Offline stand-ins: FakeGemini for google.genai.Client, FakeWriter for app.influx_io.InfluxWriter."""
+"""Offline stand-ins: FakeGemini for google.genai.Client, FakeWriter for app.influx_io.InfluxWriter,
+FakePublisher for the paho client fusion publishes on."""
 
 import asyncio
 import json
@@ -51,3 +52,29 @@ class FakeWriter:
             raise self.fail
         self.lines.append(to_point(measurement, fields, session_id, tags, time_ns=0).to_line_protocol())
         self.points.append((measurement, fields, session_id, tags))
+
+
+class FakePublisher:
+    """Records publish calls like paho's Client; `fail` makes publish raise.
+
+    While disconnected, paho keeps a QoS 1 message for replay after reconnecting and returns rc=4
+    (MQTT_ERR_NO_CONN). This fake does the same into `queued`, so a test can tell "never published"
+    from "published and dropped".
+    """
+
+    def __init__(self, connected: bool = True, fail: Exception | None = None):
+        self.connected, self.fail = connected, fail
+        self.messages: list[tuple[str, str, int, bool]] = []
+        self.queued: list[tuple[str, str, int, bool]] = []
+
+    def is_connected(self) -> bool:
+        return self.connected
+
+    def publish(self, topic: str, payload: str, qos: int = 0, retain: bool = False) -> SimpleNamespace:
+        if self.fail:
+            raise self.fail
+        if not self.connected:
+            self.queued.append((topic, payload, qos, retain))
+            return SimpleNamespace(rc=4, wait_for_publish=lambda timeout=None: None)
+        self.messages.append((topic, payload, qos, retain))
+        return SimpleNamespace(rc=0, wait_for_publish=lambda timeout=None: None)

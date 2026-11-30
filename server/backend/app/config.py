@@ -19,6 +19,7 @@ class Settings:
     stale_after_s: float = 15.0
     fan_cmd_refresh_s: float = 5.0
     heat_on_c: float = 30.0
+    heat_off_c: float = 29.5  # HEAT fan stays on until temp_c drops below this (hysteresis, §1.4)
 
 
 SETTINGS = Settings()

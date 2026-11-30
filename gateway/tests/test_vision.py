@@ -353,7 +353,7 @@ def test_face_without_a_head_pose_is_reported_as_no_face() -> None:
             return landmarks
 
     state, _ = vision.VisionPipeline(face_mesh=NanPoseMesh()).process(np.zeros((H, W, 3), np.uint8), 0)
-    assert (state.face_found, state.ear, state.head_pitch_deg) == (False, 0.0, 0.0)
+    assert (state.face_found, state.ear, state.head_pitch_deg) == (False, None, None)
 
 
 def test_the_calibrate_topic_is_the_same_in_the_plan_gateway_and_backend() -> None:

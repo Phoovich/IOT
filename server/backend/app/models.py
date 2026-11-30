@@ -24,8 +24,8 @@ class DeskEnv(BaseModel):
 
 
 class VisionState(BaseModel):
-    ear: float
-    head_pitch_deg: float
+    ear: float | None
+    head_pitch_deg: float | None
     perclos: float
     drowsy_int: Literal[0, 1]
     phone_conf: float
