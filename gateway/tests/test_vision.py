@@ -142,10 +142,11 @@ EAR_OPEN = 0.30
 @pytest.mark.parametrize(
     ("ear_ratio", "rel_pitch", "closed"),
     [
-        (0.70, 0.0, True),  # looking straight: < 0.75x is closed
-        (0.80, 0.0, False),
-        (0.70, -10.0, True),  # head up uses the straight band
-        (0.26, 14.9, True),  # lowered lids with the head still under 15 deg count as closed
+        (0.20, 0.0, True),  # looking straight: < 0.25x is closed
+        (0.30, 0.0, False),
+        (0.59, 0.0, False),  # a glance at a phone with the head level (p10 on the Pi camera) is open
+        (0.20, -10.0, True),  # head up uses the straight band
+        (0.26, 14.9, False),  # lowered lids with the head still under 15 deg are open (Pi desk p05 0.28x)
         (0.26, 15.0, False),  # reading band starts at 15 deg: 0.26x (measured reading EAR) is open there
         (0.10, 15.0, True),
         (0.20, 25.0, False),  # reading-down p10 on the C2 clip

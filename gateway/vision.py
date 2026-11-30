@@ -89,7 +89,11 @@ EAR_DIFF_CHECK_MIN = 0.08  # C1: mean EAR open - mean EAR closed
 # C2 (plan §4 C2; md lines 218-222 and 239). Pitches below are relative to the calibrated pitch_neutral.
 CALIBRATE_S = 5.0
 READING_PITCH_DEG = 15.0  # at or above: reading/writing band, EAR threshold relaxes
-CLOSED_RATIO_STRAIGHT = 0.75  # eyes closed when EAR < 0.75 x EAR_open (pitch < 15 deg)
+# Eyes closed when EAR < 0.25 x EAR_open (pitch < 15 deg). md's 0.75x flagged a glance at a phone as closed:
+# on the Pi camera (2026-11-30, one user) looking at a phone with the head level gave EAR 0.81x open (p10
+# 0.59x) and drowsy in 44% of frames, looking down at the desk 0.38x (p05 0.28x), closed eyes 0.12x (p10
+# 0.09x). Operator chose 0.25x: phone and desk 0% drowsy, closed eyes still drowsy 6 s after they close.
+CLOSED_RATIO_STRAIGHT = 0.25
 # Eyes closed when EAR < 0.15 x EAR_open (pitch >= 15 deg). md's guess was 0.55x for 15-32 deg, but on the
 # C2 reading clip (laptop webcam, 2026-11-29) reading down gave EAR 0.26x open (p10 0.20x) and closed eyes
 # 0.05x, so 0.55x flagged reading as closed in 87% of frames. Operator chose 0.15x; recheck on the Pi (E2b).
@@ -1067,7 +1071,7 @@ def _clip_line(name: str, run: ClipRun) -> str:
     )
 
 
-SWEEP_STRAIGHT = (0.75, 0.65)
+SWEEP_STRAIGHT = (0.75, 0.25)
 SWEEP_DOWN = (0.20, 0.15, 0.10)
 SWEEP_WINDOWS_S = (3.0, 5.0, 8.0, 10.0, 15.0)
 WINDOWS_S = (PERCLOS_WINDOW_S, PERCLOS_WINDOW_S_DEMO)
