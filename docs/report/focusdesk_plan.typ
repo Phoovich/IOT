@@ -64,7 +64,8 @@
 )
 #show table: set text(size: 10.5pt)
 #show table: set par(justify: false)
-#show table: it => block(breakable: false, it)
+// A table never splits across pages, unless it repeats its header because it is taller than a page.
+#show table: it => if it.children.any(c => c.func() == table.header) { it } else { block(breakable: false, it) }
 
 // ---------- Helpers ----------
 #let fig(path, cap, w: 100%) = figure(image(path, width: w), caption: cap)
@@ -130,10 +131,12 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 
 #note[*`KY-001` ไม่อยู่ใน xlsx แต่ทีมมีแล้ว:* md เปลี่ยน DHT11 เป็น `KY-001` (DS18B20) ส่วน xlsx ยังไม่มีแถวของ `KY-001` ทีมยืนยันเมื่อ 25 พ.ย. 2569 ว่ามีของแล้ว แผนนี้จึงใช้ `KY-001` บน RPi ตามแบบใน md และควรเพิ่มแถวนี้ใน xlsx (ขั้น S1)]
 
+#[
+#show figure: set block(breakable: true)
 #figure(
   table(
     columns: (auto, 1fr, 1fr, 1.2fr),
-    [*\#*], [*md เขียนว่า*], [*แผนนี้ใช้ (ตาม xlsx)*], [*ผลที่ตามมา*],
+    table.header([*\#*], [*md เขียนว่า*], [*แผนนี้ใช้ (ตาม xlsx)*], [*ผลที่ตามมา*]),
     [X1], [`MPU6050` ในพ็อดไร้สายหนีบปกเสื้อ สาย 5 cm, 100 kHz, power bank], [พ็อดหนีบพนักเก้าอี้ สาย 4 แกนตีเกลียว ≤ 0.8 m, 50 kHz, ESP32 วางบนโต๊ะเลี้ยงด้วย USB], [พนักเก้าอี้แบบตายตัวไม่ขยับเมื่อก้มตัวไปข้างหน้า จึงตรวจหลังค่อมจากระยะ HC-SR04 + head pitch แทน (แบบ A, @sec-slouch) ส่วน `MPU6050` วัดการเอนพนักและการขยับตัว ต้องเดินสายให้ไม่เกี่ยวเวลาลุก],
     [X2], [แท่นมือถือ `KY-032` IR บน RPi `BCM17`], [`KY-003` Hall บน ESP32 `GPIO18` + แม่เหล็กหลังเคส], [สัญญาณปลุก YOLO ต้องข้าม MQTT (topic `desk/node/dock`) ช้าลงราว 50–300 ms (ประมาณ)],
     [X3], [`KY-019` บน RPi `BCM25`, ตัดพัดลมแบบ local บน RPi], [`KY-019` บน ESP32 `GPIO5`], [ESP32 ต้อง subscribe สถานะการนั่งจาก RPi และตัดพัดลมเองเมื่อข้อมูลเก่ากว่า 15 s],
@@ -150,6 +153,7 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
   ),
   caption: [การเปลี่ยนแปลงจากแบบใน md ทั้งหมด],
 ) <tbl-changes>
+]
 
 ส่วนที่คงไว้ตาม md ได้แก่ กล้องเงย +15° บนแท่นสูง 28 cm, HC-SR04 บนยอดแท่นพร้อม divider ที่ขา Echo (ค่าตัวต้านทานเปลี่ยนตาม X13), MediaPipe EAR + `solvePnP` head pitch + calibration 5 วินาที, YOLO NCNN `imgsz=320` (รุ่นของโมเดลเปลี่ยนตาม X12), การครอปและเบลอหน้าก่อนส่ง Gemini, FastAPI + SQLite + InfluxDB v2 และ Flux ที่ใส่ `toFloat()` ก่อน `union()`
 
