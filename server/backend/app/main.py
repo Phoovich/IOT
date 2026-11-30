@@ -13,6 +13,7 @@ from .api import router
 from .config import SETTINGS
 from .fusion import Fusion
 from .phone import PhoneTracker, PhoneVerifier
+from .state import StateStore, attach
 
 log = logging.getLogger(__name__)
 
@@ -29,19 +30,28 @@ async def _phone_loop(phone: PhoneTracker) -> None:
 @asynccontextmanager
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
-    session_id = mqtt_ingest.new_session_id()  # TODO(M6): load/persist via app.state
+    # M6: the session and its baseline come back from SQLite after a restart; a first start makes a new session.
+    store = StateStore(SETTINGS.sqlite_path)
+    saved = store.ensure_session(mqtt_ingest.new_session_id)
+    app.state.store, app.state.session_id = store, saved.session_id
+
+    def session_id() -> str:
+        return app.state.session_id  # read per point, so End Session (D3) can switch it
+
     writer = influx_io.default_writer()
-    ingest = mqtt_ingest.Ingest(writer, session_id=lambda: session_id)
+    ingest = mqtt_ingest.Ingest(writer, session_id=session_id)
     client = mqtt_ingest.build_client(ingest)
     mqtt_ingest.start(client)
-    fusion = Fusion(ingest, writer, client, session_id=lambda: session_id)
+    fusion = Fusion(ingest, writer, client, session_id=session_id)
+    attach(store, fusion)  # before start(): a stored baseline means no 5 s auto-calibration
     fusion.start()
-    phone = PhoneTracker(ingest, writer, session_id=lambda: session_id)
-    app.state.session_id, app.state.ingest, app.state.fusion = session_id, ingest, fusion
+    phone = PhoneTracker(ingest, writer, session_id=session_id)
+    app.state.mqtt, app.state.ingest, app.state.fusion = client, ingest, fusion
     app.state.phone, app.state.frames = phone, live.FrameStore()
     app.state.verifier = PhoneVerifier(client, phone)
     phone_task = asyncio.create_task(_phone_loop(phone))
-    log.info("ingest + fusion + live started, session_id=%s demo=%s", session_id, SETTINGS.demo_mode)
+    log.info("ingest + fusion + live started, session_id=%s (%s) baseline=%s demo=%s", saved.session_id,
+             SETTINGS.sqlite_path, "stored" if saved.baseline else "none yet", SETTINGS.demo_mode)
     try:
         yield
     finally:
@@ -51,6 +61,7 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         fusion.stop()  # publishes fan OFF while MQTT is still connected
         mqtt_ingest.stop(client)
         influx_io.close_default_writer()
+        store.close()
 
 
 app = FastAPI(title="FocusDesk", lifespan=lifespan)

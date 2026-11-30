@@ -1,9 +1,11 @@
-"""REST routes. M7: frames, verify-phone, history. /calibrate and /state are M6 (#21), /end-session is D3 (#25).
+"""REST routes. M7: frames, verify-phone, history. M6: /calibrate, /state. /end-session is D3 (#25).
 
 The live parts (FrameStore, PhoneVerifier, history query) are on app.state, set by main.lifespan; tests set fakes.
 """
 
+import asyncio
 import email.utils
+import json
 import logging
 import math
 import time
@@ -11,7 +13,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
 
-from . import influx_io
+from . import influx_io, topics
 from .config import SETTINGS
 from .live import is_jpeg
 from .phone import VerifyError
@@ -74,14 +76,38 @@ async def verify_phone(request: Request, file: UploadFile) -> dict[str, Any]:
     return {**payload.model_dump(), "published": published}
 
 
+def _state_body(request: Request) -> dict[str, Any]:
+    saved = _part(request, "store").load()
+    if saved is None:
+        raise HTTPException(503, "no session yet")
+    fusion = getattr(request.app.state, "fusion", None)
+    return {**saved.as_dict(), "calibrating": bool(fusion is not None and fusion.calibrating)}
+
+
 @router.post("/calibrate")
-def calibrate() -> dict[str, str]:
-    raise HTTPException(501, "M6")
+async def calibrate(request: Request) -> dict[str, Any]:
+    """Calibrate (plan §1.4b): the user sits upright. Publishes C3 desk/vision/calibrate {"session_id"} so the Pi
+    recalibrates EAR and head pitch, then waits for fusion's next 5 s unbroken upright baseline and stores it.
+    409 if none arrives within calibrate_timeout_s (not seated, or no distance / head pitch readings)."""
+    fusion = _part(request, "fusion")
+    session_id = _part(request, "session_id")
+    published = False
+    mqtt = getattr(request.app.state, "mqtt", None)
+    if mqtt is not None and mqtt.is_connected():
+        info = mqtt.publish(topics.CALIBRATE, json.dumps({"session_id": session_id}), qos=1, retain=False)
+        published = not getattr(info, "rc", 0)
+    done = fusion.request_calibration()
+    if not await asyncio.to_thread(done.wait, SETTINGS.calibrate_timeout_s):
+        fusion.cancel_calibration()
+        raise HTTPException(409, f"no 5 s of unbroken upright readings (seated, distance and head pitch) within "
+                                 f"{SETTINGS.calibrate_timeout_s:g} s; the previous baseline is kept")
+    return {**_state_body(request), "calibrate_published": published}
 
 
 @router.get("/state")
-def get_state() -> dict[str, str]:
-    raise HTTPException(501, "M6")
+def get_state(request: Request) -> dict[str, Any]:
+    """The stored session: session_id, ear_baseline, pitch_neutral, dist_baseline_cm, chair_tilt_neutral."""
+    return _state_body(request)
 
 
 @router.post("/end-session")

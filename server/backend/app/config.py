@@ -29,6 +29,8 @@ class Settings:
     phone_yolo_hold_s: float = 3.0  # a YOLO confirm keeps PHONE_PAUSED this long (conf flickers)
     phone_gemini_hold_s: float = 15.0  # a Gemini confirm holds until the next verify can run (> 12 s)
     phone_event_refresh_s: float = 5.0  # actuator_events.phone_distraction_int on change and this often
+    # M6
+    calibrate_timeout_s: float = 15.0  # /api/calibrate waits this long for 5 s of unbroken upright readings
 
 
 SETTINGS = Settings()
