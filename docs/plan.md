@@ -334,8 +334,8 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - open:
     - M7 (#22): build the pipeline with `face_detector=FaceDetector()` (and `phone=PhoneDetector()`), so a missing model fails at startup. After `process()`, call `pipe.privacy_crop()` when 0.30 ≤ `phone_conf` ≤ 0.60, at most every 1.5 s, and send nothing when it returns None.
     - A phone held in front of the face is covered by the fill, so Gemini cannot confirm that frame (YOLO-only). Record it as an E5 case.
-    - A face that both FaceLandmarker and BlazeFace miss stays visible, and the check, which also uses BlazeFace, would miss it too. Recheck on the Pi camera on the 28 cm stand (H8 #9).
-    - C4 was done while C3's Pi half (#13) was still open, as C2 was done before C1's fps half.
+    - A face that both FaceLandmarker and BlazeFace miss stays visible, and the check, which also uses BlazeFace, would miss it too.
+    - The check has run only on the laptop webcam. Run it again on the Pi camera on the stand (H8 is done, and C3 showed the stand sees the hand from another angle): from `gateway/` on the Pi, `python vision.py crops --prep 15 --timeout 180`, and add the result line here.
 - [x] C5 Gemini verify + coach — issue #15 (done 2026-11-25)
   - deps: S2 (API key in `.env`) · files: `server/backend/app/gemini.py`
   - do: `gemini-2.5-flash`, JSON schema `{using_phone:bool, object_seen:str}`; coach prompt from session stats JSON (drowsy count, slouch %, mean `motion_rms`, mean temp); 5 s timeout
