@@ -63,9 +63,17 @@ class WebPreview:
             return self._frame, self._seq
 
     def close(self, linger_s: float = 0.0) -> None:
-        """Keep serving the last status for linger_s, so an open page can show the verdict, then stop."""
+        """Keep serving the last status for linger_s, so an open page can show the verdict, then stop.
+
+        A Ctrl+C during the linger cuts it short and the server still stops. Closing a closed page does nothing.
+        """
+        if self._closed:
+            return
         if linger_s > 0:
-            time.sleep(linger_s)
+            try:
+                time.sleep(linger_s)
+            except KeyboardInterrupt:
+                pass
         with self._cond:
             self._closed = True
             self._cond.notify_all()

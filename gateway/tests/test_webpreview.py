@@ -1,11 +1,14 @@
 import http.client
 import json
 import queue
+import time
 from collections.abc import Iterator
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
+import webpreview
 from webpreview import WebPreview
 
 
@@ -64,3 +67,22 @@ def test_close_ends_an_open_stream(preview: WebPreview) -> None:
     resp = request(preview, "GET", "/stream.mjpg")  # no frame published yet: the handler waits
     preview.close()
     assert resp.read() == b""
+
+
+def test_closing_a_closed_page_does_nothing(preview: WebPreview) -> None:
+    preview.close()
+    start = time.monotonic()
+    preview.close(linger_s=5.0)  # no second linger, no second shutdown
+    assert preview.closed and time.monotonic() - start < 0.5
+
+
+def test_ctrl_c_during_the_linger_still_stops_the_server(preview: WebPreview,
+                                                         monkeypatch: pytest.MonkeyPatch) -> None:
+    def ctrl_c(seconds: float) -> None:
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(webpreview, "time", SimpleNamespace(sleep=ctrl_c, monotonic=time.monotonic))
+    preview.close(linger_s=2.0)  # returns instead of raising
+    assert preview.closed
+    with pytest.raises(OSError):  # nothing listens on the port any more
+        request(preview, "GET", "/status")
