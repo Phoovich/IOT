@@ -260,12 +260,13 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase C — CV/AI on RPi (days 2–4)
 
-- [ ] C1 MediaPipe EAR — issue #11
+- [x] C1 MediaPipe EAR — issue #11 (done 2026-11-30)
   - deps: H8 · files: `gateway/vision.py`
   - check: ≥12 fps with YOLO off over 60 s; for one user, mean EAR open − mean EAR closed ≥ 0.08
-  - commands (from `gateway/`): `python vision.py fps --seconds 60`; `python vision.py ear` (eyes open 10 s, close at the beep for 10 s). The fps half counts only on the Pi.
+  - commands (from `gateway/`): `python vision.py fps --seconds 60`; `python vision.py ear` (eyes open 10 s, close at the beep for 10 s). The fps half counts only on the Pi. The camera source is `CAMERA_SOURCE`: `picam` (the CSI Camera Module 3 through `picamera2`, default on the Pi), `0` (webcam, default elsewhere) or a video file.
   - evidence (EAR half, 2026-11-29, laptop webcam 640×480, one user): `python vision.py ear --show` → eyes open n=300/300 face frames, mean EAR 0.268 (sd 0.023); eyes closed n=300/300, mean 0.030 (sd 0.021); diff 0.237 (≥0.08) PASS. `pytest` 7 passed. The 12 EAR landmark indices match MediaPipe's own eye contours (`FaceLandmarksConnections`): p2/p6 and p3/p5 sit at the same position on the upper/lower lid.
-  - open: fps half (≥12 fps over 60 s, YOLO off) must run on the Pi once H8 (#9) is done. The laptop smoke run (20.3 fps over 10 s, 2026-11-25) does not count.
+  - evidence (fps half, 2026-11-30, Pi 5 `cedt-pi`, Camera Module 3, one user seated): `python vision.py fps --seconds 60` → `source=picam size=640x480 frames=1803 seconds=60.0 fps_mean=30.0 fps_std_1s=0.3 fps_min_1s=29 face_found=59.2% -> PASS`; `get_throttled` 0x0, 48.8 °C. 30 fps is the camera's frame rate, so the pipeline keeps up with every frame; a 10 s run with a face in 95% of frames also gave 30.1 fps. `--source 0` (`cv2.VideoCapture`) reads no frames from the CSI camera, hence the `picam` source.
+  - open: face_found was 59% with the camera on the desk instead of the 28 cm stand at +15°; recheck framing once H9 is built.
 - [ ] C2 Head pitch + calibration + PERCLOS — issue #12
   - deps: C1 · files: `gateway/vision.py`
   - do: solvePnP 6 landmarks; 5 s calibration → `EAR_open`, `pitch_neutral`; thresholds 0.75× (<15°), 0.55× (15–32°), `HEAD_DROP_DROWSY` (>35° for 3 s + low EAR); PERCLOS window 15 s (demo 3 s)
