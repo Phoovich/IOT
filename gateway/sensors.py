@@ -1,6 +1,6 @@
 """HC-SR04 (H6) and KY-001 DS18B20 (H7) readers.
 
-H6 checks, run on the Pi from gateway/: `python sensors.py distance 30 60 100`, `python sensors.py empty`.
+H6 checks, run on the Pi from gateway/: `python sensors.py distance 15 30`, `python sensors.py empty`.
 """
 
 import argparse
@@ -168,11 +168,11 @@ def _positive_int(text: str) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="H6 checks for the HC-SR04 on the Pi. The multimeter check stays manual.")
+    p = argparse.ArgumentParser(description="H6 checks for the HC-SR04 on the Pi.")
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("distance", help=f"median of {MEDIAN_READS} reads within +-{DISTANCE_TOLERANCE_CM:g} cm "
                                         "of each target")
-    d.add_argument("targets", type=float, nargs="+", help="target distances in cm, e.g. 30 60 100")
+    d.add_argument("targets", type=float, nargs="+", help="target distances in cm, e.g. 15 30")
     e = sub.add_parser("empty", help=f"no target: every read None, each call <= {EMPTY_MAX_CALL_S * 1000:g} ms")
     e.add_argument("--reads", type=_positive_int, default=1000)
     args = p.parse_args(argv)
