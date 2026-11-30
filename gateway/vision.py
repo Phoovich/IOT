@@ -94,8 +94,8 @@ READING_PITCH_DEG = 15.0  # at or above: reading/writing band, EAR threshold rel
 # Eyes closed when EAR < 0.25 x EAR_open (pitch < 15 deg). md's 0.75x flagged a glance at a phone as closed:
 # on the Pi camera (2026-11-30, one user) looking at a phone with the head level gave EAR 0.81x open (p10
 # 0.59x) and drowsy in 44% of frames, looking down at the desk 0.38x (p05 0.28x), closed eyes 0.12x (p10
-# 0.09x). Operator chose 0.25x: phone and desk 0% drowsy, closed eyes still drowsy 6.1 s after they close (7.6 s
-# with the 15 s window).
+# 0.09x). Operator chose 0.25x: phone and desk 0% drowsy, closed eyes still drowsy 3.6 s after they close (5.1 s
+# with the 15 s window). A live run on the Pi after the change gave the same: 0% and 0%, then 3.5 s.
 CLOSED_RATIO_STRAIGHT = 0.25
 # Eyes closed when EAR < 0.15 x EAR_open (pitch >= 15 deg). md's guess was 0.55x for 15-32 deg, but on the
 # C2 reading clip (laptop webcam, 2026-11-29) reading down gave EAR 0.26x open (p10 0.20x) and closed eyes
