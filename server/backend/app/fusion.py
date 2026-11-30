@@ -194,7 +194,6 @@ class Fusion:
             self._hold_until = now + self.drowsy_hold_s  # re-armed while drowsiness is still seen
         elif decision.reason in ("AWAY", "STALE"):
             self._hold_until = -math.inf  # standing up or losing a device ends the hold
-        # The latch tracks the room, not the winning rule, so a DROWSY or AWAY spell does not reset it.
         self._heat = heat_on(self._heat, state.temp_c)
         if decision != self.decision:
             log.info("fan %s %s (seated=%s drowsy=%s light_ok=%s temp_c=%s oldest_input=%.1fs)",

@@ -94,7 +94,7 @@ class Landmark(Protocol):
 
 @dataclass
 class VisionState:
-    ear: float | None  # None (null in the §1.3 payload) when no face this frame
+    ear: float | None
     head_pitch_deg: float | None
     perclos: float
     drowsy_int: int

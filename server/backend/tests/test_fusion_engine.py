@@ -244,7 +244,7 @@ def test_no_face_frames_never_become_the_baseline() -> None:
     rig.run(6, AWAKE_COOL)
     assert rig.fusion.baseline is not None and rig.fusion.baseline.pitch_neutral == 11.5
     no_face_points = [fields for fields, _ in rig.points("vision_state")][:4]
-    assert all(f["ear"] is None and f["head_pitch_deg"] is None for f in no_face_points)  # to_point drops None
+    assert all(f["ear"] is None and f["head_pitch_deg"] is None for f in no_face_points)
 
 
 def test_losing_the_face_is_not_a_slouch_reading() -> None:
