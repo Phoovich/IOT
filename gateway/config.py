@@ -1,4 +1,5 @@
 import os
+import platform
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,8 +26,9 @@ class Config:
     too_close_cm: float = 40.0
     hc_sr04_max_distance_m: float = 2.0
     camera_size: tuple[int, int] = (640, 480)
-    # Webcam index ("0") or a video file path
-    camera_source: str = os.getenv("CAMERA_SOURCE", "0")
+    # "picam" (Pi CSI camera, Camera Module 3 via picamera2), a webcam index ("0") or a video file path.
+    # Default: picam on the Pi (aarch64), webcam 0 elsewhere.
+    camera_source: str = os.getenv("CAMERA_SOURCE", "picam" if platform.machine() == "aarch64" else "0")
     # MediaPipe Tasks FaceLandmarker model (C1). Downloaded on first run; gateway/models/ is gitignored.
     face_model_path: str = os.getenv("FACE_MODEL_PATH", str(GATEWAY_DIR / "models" / "face_landmarker.task"))
     face_model_url: str = (

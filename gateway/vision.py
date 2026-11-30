@@ -7,7 +7,8 @@ of both eyes. MediaPipe >= 1.0 has no legacy `solutions.face_mesh`, so the landm
 C1 check (run from gateway/; the plan's fps check counts only when run on the Pi):
     python vision.py fps --seconds 60      # YOLO off: mean fps >= 12
     python vision.py ear                   # 10 s eyes open, then 10 s eyes closed: mean diff >= 0.08
-Add --source <file.mp4> to use a recorded clip, --show to open a preview window.
+The camera is CONFIG.camera_source: "picam" (Pi CSI camera) on the Pi, webcam 0 elsewhere.
+Add --source <file.mp4> to use a recorded clip, --source 0 for a webcam, --show to open a preview window.
 """
 
 from __future__ import annotations
@@ -205,27 +206,66 @@ class VisionPipeline:
 # ---------------------------------------------------------------- C1 check CLI
 
 
-def open_source(source: str) -> cv2.VideoCapture:
-    """Webcam index ("0") or video file. Webcams are asked for CONFIG.camera_size."""
-    is_camera = source.isdigit()
-    cap = cv2.VideoCapture(int(source) if is_camera else source)
+PICAM = "picam"
+
+
+def is_camera(source: str) -> bool:
+    """A live camera ("picam" or a webcam index such as "0"), not a video file."""
+    return source == PICAM or source.isdigit()
+
+
+class PicamCapture:
+    """The Pi CSI camera (Camera Module 3) through picamera2, with the cv2.VideoCapture calls frames() uses.
+
+    On a Pi 5, cv2.VideoCapture(0) opens the raw CSI node and reads no frames; only libcamera can.
+    picamera2 comes from apt (python3-picamera2); the venv sees it through --system-site-packages.
+    """
+
+    def __init__(self, size: tuple[int, int]) -> None:
+        from picamera2 import Picamera2
+
+        self._cam = Picamera2()
+        # RGB888 is BGR in memory, the order OpenCV and MediaPipe input code here expect.
+        config = self._cam.create_video_configuration(main={"size": size, "format": "RGB888"},
+                                                      controls={"FrameRate": 30})
+        self._cam.configure(config)
+        self._size = size
+        self._cam.start()
+
+    def read(self) -> tuple[bool, np.ndarray]:
+        return True, self._cam.capture_array()
+
+    def get(self, prop: int) -> float:
+        return {cv2.CAP_PROP_FRAME_WIDTH: self._size[0], cv2.CAP_PROP_FRAME_HEIGHT: self._size[1]}.get(prop, 0.0)
+
+    def release(self) -> None:
+        self._cam.stop()
+        self._cam.close()
+
+
+def open_source(source: str) -> cv2.VideoCapture | PicamCapture:
+    """"picam" (Pi CSI camera), webcam index ("0") or video file. Cameras are asked for CONFIG.camera_size."""
+    if source == PICAM:
+        return PicamCapture(CONFIG.camera_size)
+    camera = source.isdigit()
+    cap = cv2.VideoCapture(int(source) if camera else source)
     if not cap.isOpened():
         raise SystemExit(f"cannot open video source {source!r}")
-    if is_camera:
+    if camera:
         w, h = CONFIG.camera_size
         cap.set(cv2.CAP_PROP_FRAME_WIDTH, w)
         cap.set(cv2.CAP_PROP_FRAME_HEIGHT, h)
     return cap
 
 
-def frames(cap: cv2.VideoCapture, is_camera: bool) -> Iterator[tuple[np.ndarray, int]]:
+def frames(cap: cv2.VideoCapture | PicamCapture, live: bool) -> Iterator[tuple[np.ndarray, int]]:
     """Yield (frame, ts_ms). Camera time is wall clock since start; file time is the video position."""
     t0 = time.monotonic()
     while True:
         ok, frame = cap.read()
         if not ok:
             return
-        ts_ms = int((time.monotonic() - t0) * 1000) if is_camera else int(cap.get(cv2.CAP_PROP_POS_MSEC))
+        ts_ms = int((time.monotonic() - t0) * 1000) if live else int(cap.get(cv2.CAP_PROP_POS_MSEC))
         yield frame, ts_ms
 
 
@@ -248,14 +288,14 @@ def _beep() -> None:
 
 def cmd_fps(args: argparse.Namespace) -> int:
     cap = open_source(args.source)
-    is_camera = args.source.isdigit()
+    camera = is_camera(args.source)
     pipe = VisionPipeline()
     size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
     stamps: list[float] = []
     faces = 0
     start = None
     try:
-        for frame, ts_ms in frames(cap, is_camera):
+        for frame, ts_ms in frames(cap, camera):
             state, annotated = pipe.process(frame, ts_ms)
             now = time.monotonic()
             if start is None:
@@ -297,14 +337,14 @@ def cmd_ear(args: argparse.Namespace) -> int:
     t_open, t_gap = prep, prep + phase
     t_closed, t_end = t_gap + gap, t_gap + gap + phase
     cap = open_source(args.source)
-    is_camera = args.source.isdigit()
+    camera = is_camera(args.source)
     pipe = VisionPipeline()
     ears: dict[str, list[float]] = {"open": [], "closed": []}
     seen: dict[str, int] = {"open": 0, "closed": 0}
     beeped_close = False
     print(f"look at the camera with eyes OPEN; after {t_gap:.0f} s a beep means CLOSE your eyes until the 2nd beep")
     try:
-        for frame, ts_ms in frames(cap, is_camera):
+        for frame, ts_ms in frames(cap, camera):
             t = ts_ms / 1000
             state, annotated = pipe.process(frame, ts_ms)
             if t < t_open:
@@ -316,7 +356,7 @@ def cmd_ear(args: argparse.Namespace) -> int:
                     ears["open"].append(state.ear)
             elif t < t_closed:
                 label = "CLOSE EYES"
-                if not beeped_close and is_camera:
+                if not beeped_close and camera:
                     _beep()
                     beeped_close = True
             elif t < t_end:
@@ -329,7 +369,7 @@ def cmd_ear(args: argparse.Namespace) -> int:
             if args.show and not _show(annotated, label):
                 break
     finally:
-        if is_camera:
+        if camera:
             _beep()
         pipe.close()
         cap.release()
@@ -358,7 +398,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     e.add_argument("--prep", type=float, default=3.0)
     e.add_argument("--phase-seconds", type=float, default=10.0)
     for s in (f, e):
-        s.add_argument("--source", default=CONFIG.camera_source, help="webcam index or video file")
+        s.add_argument("--source", default=CONFIG.camera_source, help="picam (Pi CSI camera), webcam index or video file")
         s.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
     args = p.parse_args(argv)
     return cmd_fps(args) if args.cmd == "fps" else cmd_ear(args)
