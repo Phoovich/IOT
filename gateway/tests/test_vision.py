@@ -12,21 +12,31 @@ from vision import (
     CALIBRATE_S,
     CLIP_ACTION_S,
     CLIP_STRAIGHT_S,
+    COCO_CLASSES,
     HEAD_DROP_S,
     LEFT_EYE,
+    LETTERBOX_FILL,
     PERCLOS_WINDOW_S,
     PERCLOS_WINDOW_S_DEMO,
+    PHONE_CHECK_FRAMES,
+    PHONE_CHECK_MIN_HITS,
     POSE_LANDMARKS,
     POSE_MODEL_MM,
     RIGHT_EYE,
     Calibration,
     DrowsinessTracker,
     FpsMeter,
+    PhoneDetector,
+    PhoneHit,
+    PhoneRun,
+    VisionPipeline,
     camera_matrix,
+    decode_best,
     ear_from_landmarks,
     eye_aspect_ratio,
     eye_closed,
     head_pitch_deg,
+    letterbox,
     score_clip,
 )
 
@@ -437,3 +447,325 @@ def test_record_aborted_with_q_keeps_the_previous_take(monkeypatch: pytest.Monke
     assert vision.cmd_record(args) == 1
     assert frame_count(clip) == full
     assert list(tmp_path.iterdir()) == [clip]  # the partial take was not left behind
+
+
+# ---------------------------------------------------------------- C3 YOLO decode
+
+
+def test_letterbox_scales_pads_and_converts_to_rgb_chw() -> None:
+    frame = np.zeros((480, 640, 3), np.uint8)
+    frame[:, :, 0] = 255  # pure blue in BGR
+    blob, scale, pad = letterbox(frame, 320)
+    assert blob.shape == (3, 320, 320) and blob.dtype == np.float32 and blob.flags.c_contiguous
+    assert scale == pytest.approx(0.5) and pad == (0, 40)
+    grey = LETTERBOX_FILL / 255
+    assert blob[:, :40].min() == blob[:, :40].max() == pytest.approx(grey)  # top band
+    assert blob[:, 280:].min() == blob[:, 280:].max() == pytest.approx(grey)  # bottom band
+    assert blob[2, 40:280].min() == pytest.approx(1.0)  # blue lands in the RGB blue channel
+    assert blob[0, 40:280].max() == blob[1, 40:280].max() == 0.0
+
+
+def yolo_output(*candidates: tuple[tuple[float, float, float, float], dict[int, float]]) -> np.ndarray:
+    """A (4 + 80, N) YOLO output: each candidate is (cx, cy, w, h) in input pixels and {class: score}."""
+    out = np.zeros((4 + COCO_CLASSES, len(candidates)), np.float32)
+    for i, (box, scores) in enumerate(candidates):
+        out[:4, i] = box
+        for cls, score in scores.items():
+            out[4 + cls, i] = score
+    return out
+
+
+PHONE = 67
+
+
+def test_decode_best_takes_the_top_phone_score_and_maps_its_box_to_the_frame() -> None:
+    out = yolo_output(
+        ((100, 100, 50, 50), {0: 0.95}),  # a person: higher score, other class
+        ((160, 160, 40, 80), {PHONE: 0.70}),
+        ((200, 150, 30, 30), {PHONE: 0.40, 65: 0.90}),  # remote scores higher here, phone still 0.40
+    )
+    hit = decode_best(out, PHONE, scale=0.5, pad=(0, 40), frame_hw=(480, 640))
+    assert hit.conf == pytest.approx(0.70)
+    # input box x 140..180, y 120..200 -> minus pad (0, 40) -> divided by 0.5
+    assert hit.box == (280, 160, 360, 320)
+
+
+def test_decode_best_clips_the_box_to_the_frame() -> None:
+    # input x -20..40, y 30..70 -> frame x -40..80, y -20..60 -> clipped at 0
+    out = yolo_output(((10, 50, 60, 40), {PHONE: 0.8}))
+    assert decode_best(out, PHONE, 0.5, (0, 40), (480, 640)).box == (0, 0, 80, 60)
+
+
+def test_decode_best_rejects_an_output_that_is_not_a_yolo_coco_export() -> None:
+    with pytest.raises(ValueError):
+        decode_best(np.zeros((2100, 84), np.float32), PHONE, 0.5, (0, 40), (480, 640))
+
+
+# ---------------------------------------------------------------- C3 YOLO gate
+
+
+class FakeFaceMesh:
+    def detect(self, frame: np.ndarray, ts_ms: int = 0) -> None:
+        return None
+
+    def close(self) -> None:
+        pass
+
+
+class FakePhone:
+    def __init__(self, conf: float = 0.8) -> None:
+        self.conf = conf
+        self.calls = 0
+        self.closed = False
+
+    def detect(self, frame: np.ndarray) -> PhoneHit:
+        self.calls += 1
+        return PhoneHit(conf=self.conf, box=(1, 2, 3, 4))
+
+    def close(self) -> None:
+        self.closed = True
+
+
+FRAME = np.zeros((480, 640, 3), np.uint8)
+
+
+def test_yolo_runs_only_while_the_phone_is_lifted() -> None:
+    phone = FakePhone()
+    pipe = VisionPipeline(face_mesh=FakeFaceMesh(), phone=phone)
+    docked, _ = pipe.process(FRAME, 0, now=0.0)
+    assert phone.calls == 0
+    assert (docked.phone_conf, docked.yolo_active_int, docked.phone_box) == (0.0, 0, None)
+    pipe.phone_docked = False
+    lifted, _ = pipe.process(FRAME, 100, now=0.1)
+    assert phone.calls == 1
+    assert (lifted.phone_conf, lifted.yolo_active_int, lifted.phone_box) == (pytest.approx(0.8), 1, (1, 2, 3, 4))
+    pipe.phone_docked = True
+    again, _ = pipe.process(FRAME, 200, now=0.2)
+    assert phone.calls == 1 and again.yolo_active_int == 0
+    pipe.close()
+    assert phone.closed
+
+
+def test_the_ncnn_model_loads_only_when_the_phone_is_first_lifted(monkeypatch: pytest.MonkeyPatch) -> None:
+    made: list[FakePhone] = []
+
+    def make() -> FakePhone:
+        made.append(FakePhone())
+        return made[-1]
+
+    monkeypatch.setattr(vision, "PhoneDetector", make)
+    pipe = VisionPipeline(face_mesh=FakeFaceMesh())
+    for k in range(5):
+        pipe.process(FRAME, k * 100, now=k * 0.1)
+    assert made == []  # YOLO-off tools (C1, C2) never need the model
+    pipe.phone_docked = False
+    for k in range(5, 8):
+        pipe.process(FRAME, k * 100, now=k * 0.1)
+    assert len(made) == 1 and made[0].calls == 3
+
+
+# ---------------------------------------------------------------- C3 check scoring
+
+
+def gate_state(yolo_on: bool, conf: float = 0.0) -> vision.VisionState:
+    return vision.VisionState(ear=0.0, head_pitch_deg=0.0, perclos=0.0, drowsy_int=0, phone_conf=conf,
+                              yolo_active_int=int(yolo_on), fps=0.0)
+
+
+def phone_run(docked_s: float, lifted_conf: list[float], lifted_s: float) -> PhoneRun:
+    """15 fps docked for docked_s, then the lifted confs spread evenly over lifted_s."""
+    run = PhoneRun()
+    t = 0.0
+    for _ in range(round(docked_s * 15) + 1):  # + 1: the first frame only starts the clock
+        run.add(t, gate_state(False))
+        t += 1 / 15
+    t -= 1 / 15
+    for conf in lifted_conf:
+        t += lifted_s / len(lifted_conf)
+        run.add(t, gate_state(True, conf))
+    return run
+
+
+def test_phone_run_times_each_gate_state_and_skips_the_warm_up_frame() -> None:
+    run = phone_run(12.0, [0.9] * 60, 12.0)
+    assert run.docked.frames == 180 and run.docked.fps == pytest.approx(15.0)
+    assert run.lifted.frames == 60 and run.lifted.fps == pytest.approx(5.0)
+    assert run.invalid is None
+
+
+def test_check_frames_are_spread_over_the_lifted_time() -> None:
+    conf = [k / 100 for k in range(100)]  # conf encodes the frame index
+    run = phone_run(12.0, conf, 12.0)
+    assert run.check_conf == pytest.approx([0.05, 0.15, 0.25, 0.35, 0.45, 0.55, 0.65, 0.75, 0.85, 0.95])
+
+
+@pytest.mark.parametrize("good", [10, 8, 7])
+def test_check_counts_frames_strictly_above_0_60(good: int) -> None:
+    picks = [0.9] * good + [0.60] * (PHONE_CHECK_FRAMES - good)  # exactly 0.60 is not > 0.60
+    run = phone_run(12.0, [c for c in picks for _ in range(3)], 12.0)
+    assert run.hits == good
+    verdict, _ = vision._phone_report(run, "0", (640, 480), "fake")
+    assert verdict == ("PASS" if good >= PHONE_CHECK_MIN_HITS else "FAIL")
+
+
+@pytest.mark.parametrize(("docked_s", "lifted_s"), [(5.0, 12.0), (12.0, 5.0)])
+def test_a_run_shorter_than_10_s_in_either_state_is_invalid(docked_s: float, lifted_s: float) -> None:
+    run = phone_run(docked_s, [0.9] * 30, lifted_s)
+    assert run.invalid is not None
+    verdict, _ = vision._phone_report(run, "0", (640, 480), "fake")
+    assert verdict == "INVALID"
+
+
+def test_too_few_lifted_frames_is_invalid_not_a_fail() -> None:
+    run = phone_run(12.0, [0.9] * 8, 12.0)  # 12 s lifted at 0.7 fps: not enough frames for 10 picks
+    assert run.invalid is not None and "8 lifted frames" in run.invalid
+    verdict, _ = vision._phone_report(run, "0", (640, 480), "fake")
+    assert verdict == "INVALID"
+
+
+def write_metadata(folder: Path, imgsz_lines: str) -> Path:
+    folder.mkdir()
+    (folder / "metadata.yaml").write_text(f"task: detect\nbatch: 1\nimgsz:\n{imgsz_lines}names:\n  0: person\n",
+                                          encoding="utf-8")
+    return folder
+
+
+def test_export_imgsz_reads_the_size_ultralytics_wrote(tmp_path: Path) -> None:
+    assert vision.export_imgsz(write_metadata(tmp_path / "m", "- 640\n- 640\n")) == 640
+
+
+@pytest.mark.parametrize("imgsz_lines", ["- 640\n- 480\n", "- 320\n", ""])
+def test_export_imgsz_rejects_a_missing_or_non_square_size(tmp_path: Path, imgsz_lines: str) -> None:
+    with pytest.raises(ValueError):
+        vision.export_imgsz(write_metadata(tmp_path / "m", imgsz_lines))
+
+
+class ScriptedKeys:
+    """Stands in for _stdin_lines(): each (time, line) becomes readable once the fake clock reaches it."""
+
+    def __init__(self, clock: list[float], script: list[tuple[float, str]]) -> None:
+        self.clock = clock
+        self.script = list(script)
+
+    def empty(self) -> bool:
+        return not (self.script and self.script[0][0] <= self.clock[0])
+
+    def get_nowait(self) -> str:
+        return self.script.pop(0)[1]
+
+
+class FakeWebcam(FakeCamera):
+    """FakeCamera that can also end the run with Ctrl+C at a given time."""
+
+    def __init__(self, clock: list[float], interrupt_at: float | None = None) -> None:
+        super().__init__(clock)
+        self.interrupt_at = interrupt_at
+
+    def read(self) -> tuple[bool, np.ndarray]:
+        if self.interrupt_at is not None and self.clock[0] >= self.interrupt_at:
+            raise KeyboardInterrupt
+        return super().read()
+
+    def get(self, prop: int) -> float:
+        return 0.0  # like PicamCapture: no video position, so live sources must use the wall clock
+
+
+class VideoModeMesh(FakeFaceMesh):
+    """Raises like MediaPipe's VIDEO mode when a frame timestamp does not increase."""
+
+    def __init__(self) -> None:
+        self.last_ts = -1
+
+    def detect(self, frame: np.ndarray, ts_ms: int = 0) -> None:
+        if ts_ms <= self.last_ts:
+            raise ValueError(f"Input timestamp must be monotonically increasing: {ts_ms} after {self.last_ts}")
+        self.last_ts = ts_ms
+        return None
+
+
+@pytest.mark.parametrize("source", ["0", "picam"])
+@pytest.mark.parametrize("end", ["q", "ctrl-c"])
+def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], end: str, source: str) -> None:
+    clock = [0.0]
+    script = [(12.0, ""), (24.0, "q")] if end == "q" else [(12.0, "")]
+    phone = FakePhone(conf=0.9)
+    phone.label = "fake imgsz=320"
+    monkeypatch.setattr(vision, "open_source",
+                        lambda source: FakeWebcam(clock, interrupt_at=24.0 if end == "ctrl-c" else None))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, script))
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+    code = vision.cmd_phone(argparse.Namespace(source=source, show=False, web=None))
+
+    out = capsys.readouterr().out.splitlines()
+    assert code == 0 and out[-1].endswith(f"-> PASS (>= {PHONE_CHECK_MIN_HITS}/{PHONE_CHECK_FRAMES}; "
+                                          "fps counts for E4 only on the Pi)")
+    assert "gate: LIFTED (YOLO on)" in out
+    assert "model=fake imgsz=320" in out[-1]
+    # 15 fps fake camera: about 12 s docked and 12 s lifted; YOLO ran only on the lifted frames.
+    assert abs(phone.calls - 12 * 15) <= 2
+    assert phone.closed
+
+
+class FakePreview:
+    """Stands in for webpreview.WebPreview: records what cmd_phone publishes."""
+
+    def __init__(self, port: int, commands: object) -> None:
+        self.statuses: list[dict] = []
+        self.closed = False
+
+    def urls(self) -> list[str]:
+        return ["http://fake:8080/"]
+
+    def publish(self, frame: np.ndarray, status: dict) -> None:
+        self.statuses.append(status)
+
+    def close(self, linger_s: float = 0.0) -> None:
+        self.closed = True
+
+
+def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import webpreview
+
+    clock = [0.0]
+    previews: list[FakePreview] = []
+    monkeypatch.setattr(webpreview, "WebPreview", lambda port, keys: previews.append(FakePreview(port, keys))
+                        or previews[-1])
+    monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, [(12.0, ""), (24.0, "q")]))
+    phone = FakePhone(conf=0.9)
+    phone.label = "fake imgsz=320"
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+    code = vision.cmd_phone(argparse.Namespace(source="picam", show=False, web=8080))
+
+    (preview,) = previews
+    assert code == 0 and preview.closed
+    gates = [s["gate"] for s in preview.statuses]
+    assert gates[0] == "docked" and gates[-1] == "lifted"
+    assert any(s["verdict"] == "INVALID" for s in preview.statuses[:20])  # too short yet early in the run
+    final = preview.statuses[-1]
+    assert final["ended"] and final["verdict"] == "PASS" and final["report"].endswith("| web preview on")
+    out = capsys.readouterr().out.splitlines()
+    assert "http://fake:8080/" in out[1] and out[-1] == final["report"]
+
+
+@pytest.mark.skipif(not (Path(vision.CONFIG.yolo_model_dir) / "model.ncnn.bin").is_file(),
+                    reason="no NCNN export in CONFIG.yolo_model_dir")
+def test_the_real_ncnn_export_runs_and_sees_no_phone_in_a_grey_frame() -> None:
+    detector = PhoneDetector()
+    try:
+        hit = detector.detect(np.full((480, 640, 3), 128, np.uint8))
+    finally:
+        detector.close()
+    assert 0.0 <= hit.conf < vision.CONFIG.phone_conf_ambiguous
+    x1, y1, x2, y2 = hit.box
+    assert 0 <= x1 <= x2 <= 640 and 0 <= y1 <= y2 <= 480

@@ -29,7 +29,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 | 4 | ≥2 sensors on Gateway (1) | RPi: H6, H7 (2) | NO-SLACK: HC-SR04 + KY-001; camera is counted under #6 |
 | 5 | ≥1 actuator (1) | KY-019 + fan H5 | fallback load weakens the demo; buy the fan |
 | 6 | camera / video stream (1) | H8 | ok |
-| 7.1 | OpenCV / pretrained model (1) | C1, C2 (MediaPipe), C3 (YOLOv8n) | ok |
+| 7.1 | OpenCV / pretrained model (1) | C1, C2 (MediaPipe), C3 (YOLO11n, X13) | ok |
 | 7.2 | AI service (1) | C5 Gemini | ok |
 | 8 | image output changes behavior (1) | M5 drowsy → fan, M7 phone → session pause | ok |
 | 9.1 | quantitative: fps + accuracy (1) | E1, E2, E3 accuracy; E4 fps | ok |
@@ -132,7 +132,7 @@ firmware/src/node/          main.cpp, config.h, topics.h, mpu.h
 firmware/src/i2c_scanner/   main.cpp
 firmware/lib/fan_guard/     fan_guard.h, fan_guard.cpp   (pure local-guard logic, no Arduino deps)
 firmware/test/test_fan_guard/  test_main.cpp             (Unity, runs on env native)
-gateway/                    main.py, config.py, topics.py, sensors.py, vision.py, mqtt_io.py, requirements.txt, systemd/focusdesk.service, pytest.ini, tests/test_vision.py, models/ (gitignored; vision.py downloads face_landmarker.task)
+gateway/                    main.py, config.py, topics.py, sensors.py, vision.py, mqtt_io.py, requirements.txt, systemd/focusdesk.service, pytest.ini, tests/test_vision.py, models/ (gitignored; vision.py downloads face_landmarker.task; C3's yolo11n_ncnn_model/ is copied in)
 server/docker-compose.yml   mosquitto, influxdb, backend
 server/mosquitto/mosquitto.conf
 server/backend/             Dockerfile, requirements.txt, app/{main.py,config.py,topics.py,models.py,mqtt_ingest.py,fusion.py,slouch.py,influx_io.py,state.py,gemini.py,api.py}, tests/{test_fusion.py,test_slouch.py}
@@ -158,7 +158,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | RPi OS | already installed: Raspberry Pi OS on Debian 13 trixie, aarch64; SSH alias `cedt-pi`, user `asanee` | keep as is; do not reflash |
 | RPi Python | Python 3.13 (system) in `python3 -m venv --system-site-packages .venv`; mediapipe has an aarch64 `py3-none` wheel (checked 2026-11-25) | system site-packages gives `picamera2` if RPi Cam V2 is used |
 | RPi libs | `mediapipe>=1.2,<2` (pulls `opencv-contrib-python`; add no other OpenCV package, they all install `cv2` and overwrite each other), `ncnn` (python) for YOLO inference, `gpiozero` + `lgpio` (already importable system-wide; never `RPi.GPIO`, which does not work on Pi 5) (HC-SR04 via `DistanceSensor(echo=24, trigger=23, max_distance=2)`), `paho-mqtt>=2`, `httpx` | gpiozero on lgpio is Bookworm's default GPIO stack; `max_distance` bounds the echo wait so the loop never hangs. MediaPipe 1.x (checked 1.2.3, 2026-11-25) has no legacy `solutions.face_mesh`: C1 uses the Tasks `FaceLandmarker` (VIDEO mode for live/clips, IMAGE mode for E1) with `face_landmarker.task` float16 v1, MD5-checked on download. If `import cv2` fails on the Pi with a missing `libGL.so.1`, `sudo apt install libgl1` |
-| YOLO export | `ultralytics` on the laptop only: `yolo export model=yolov8n.pt format=ncnn imgsz=320`, copy folder to RPi | keeps torch off the Pi |
+| YOLO export | `ultralytics` on the laptop only: `yolo export model=yolo11n.pt format=ncnn imgsz=320` (X13), copy the folder to `gateway/models/` on the RPi | keeps torch off the Pi |
 | RPi service | systemd unit `focusdesk.service`, `Restart=always` | survives reboot (M3 check) |
 | broker | `eclipse-mosquitto:2` with a `mosquitto.conf` listener 1883, `allow_anonymous true` (LAN demo only) | md choice; note the trade-off in the report |
 | time-series DB | `influxdb:2.7`, `DOCKER_INFLUXDB_INIT_*` env creates org, bucket `focusdesk_telemetry`, token | md choice; Flux queries |
@@ -187,8 +187,9 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | X10 | software list: DHT11 library | removed; kernel `w1-gpio` overlay reads KY-001 | no extra Python dependency |
 | X11 | RPi 4 4GB | Raspberry Pi 5 8GB (the board the team has) | faster CPU, so E4 FPS should beat the xlsx guess (~15/~6); 1-Wire uses `w1-gpio-pi5`; `RPi.GPIO` unusable; 3 A supply limits USB to 600 mA |
 | X12 | ESP32 DevKit V1 (GPIO 21/22/25/34) | ESP32-S3-N16R8 (the board the team has) | S3 has no GPIO 22/25/34 and its octal PSRAM uses GPIO 26–37, so SCL→47, LDR→4 (ADC1), relay→5; Hall stays 18, SDA stays 21 |
+| X13 | YOLOv8n | YOLO11n, same NCNN export and imgsz 320 (operator, 2026-11-29; not an xlsx override) | on the C3 laptop runs, YOLOv8n scored a phone in hand at a median of 0.47–0.54 (Gemini's 0.30–0.60 band) at both imgsz 320 and 640, while YOLO11n scored 0.77; same output layout. Cost is not the same: on the laptop, lifted fps was 24.6 with YOLO11n against 27.0–27.4 with YOLOv8n (camera-capped near 30), so measure the Pi cost in E4 before quoting a number; README, report source and diagram sources use the new name, the report PDF and diagram PNGs need a re-export |
 
-Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with 1k/1.8k divider, MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLOv8n NCNN imgsz=320, privacy crop + face blur → Gemini 2.5 Flash, FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
+Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with 1k/1.8k divider, MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLO NCNN imgsz=320 (model changed, X13), privacy crop + face blur → Gemini 2.5 Flash, FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
 
 ## 3. Purchase list
 
@@ -287,10 +288,38 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - open:
     - The thresholds come from one user on the laptop webcam. Recheck them on the Pi camera (H8 #9) and with the E2b reading-down clips.
     - With synthetic landmark noise (1–2 px), solvePnP sometimes flips to the mirror pose at 50° or more past neutral, which restarts the 3 s head-drop timer; PERCLOS still fires after one window. Check the noise on the Pi camera before changing the solver.
-- [ ] C3 Hall-gated YOLOv8n — issue #13
+- [x] C3 Hall-gated YOLO11n (YOLOv8n until X13) — issue #13 (done 2026-11-30)
   - deps: C1, H4 (stub the gate with a keyboard toggle until M3) · files: `gateway/vision.py`
-  - do: export `yolov8n` to NCNN imgsz=320 on laptop, copy to RPi; class 67; run only while `phone_docked_int==0`
+  - do: export `yolo11n` (X13; md and the issue say `yolov8n`) to NCNN imgsz=320 on laptop, copy to RPi; class 67; run only while `phone_docked_int==0`
   - check: phone in hand → conf>0.60 in ≥8/10 frames; fps logged both states (feeds E4)
+  - commands: export on the laptop in any scratch folder, `uv run --with ultralytics --with ncnn --with pnnx yolo export model=yolo11n.pt format=ncnn imgsz=320`, then copy `yolo11n_ncnn_model/` to `gateway/models/` (gitignored) on the laptop and on the Pi. Check from `gateway/`: `python vision.py phone` (add `--show` for a preview window on the laptop, or `--web` on the headless Pi: it serves a LAN page on port 8080, `http://<pi>.local:8080/`, with the live annotated camera, `phone_conf`, fps, progress toward each minimum and Dock/Lift/Finish buttons that do what Enter and `q` do; frames are streamed, never saved, and the result line ends `| web preview on`). The phone starts docked; Enter toggles docked/lifted (the Hall stub until M3), `q` + Enter ends. Each state needs ≥10 s and ≥10 lifted frames; the 10 check frames come from the middles of 10 equal slices of the lifted frames, so lift once and hold steady. The input size is read from the export's `metadata.yaml`, and the result line names the model. Frames are never saved.
+  - design: the gate is `VisionPipeline.phone_docked` (M3 sets it from `desk/node/dock`). The Pi runs the export with the `ncnn` Python runtime, never ultralytics. `phone_conf` is the top class-67 score in the frame with no floor and no NMS (only the best box is needed); each class score is its own sigmoid, so a candidate counts even when another class scores higher on it. The backend applies 0.30 / 0.60. `phone_conf`=0.0 and `yolo_active_int`=0 while docked. The model loads on the first lifted frame, so the C1/C2 commands do not need it.
+  - changes from md (operator, 2026-11-29, from the runs below): YOLOv8n → YOLO11n, same imgsz 320; a little slower on the laptop (lifted fps 24.6 against 27.0–27.4), Pi cost still to measure (E4). YOLOv8n held a phone in hand at 0.30–0.60 (Gemini's band, not a confirm) at both 320 and 640; YOLO11n held it above 0.60.
+  - evidence (laptop half, 2026-11-29, laptop webcam 640×480, one user, phone held at chest height with its back to the camera; numbers from `python vision.py phone --show`, which prints text only):
+
+    | run | model, imgsz | light | lifted conf median | check frames >0.60 | fps docked / lifted |
+    |---|---|---|---|---|---|
+    | 1 | v8n, 320 | room | 0.09 (first pose, before the chest-height pose) | 3/10 FAIL | 28.9 / 27.0 |
+    | 2 | v8n, 320 | room | 0.47 | 2/10 FAIL | 30.0 / 27.4 |
+    | 3 | v8n, 640 | room | 0.47 | 1/10 FAIL | 29.4 / 12.7 |
+    | 4 | 11n, 320 | brighter | 0.77 (p10 0.58, >0.60 in 88% of lifted frames) | 10/10 PASS | 29.4 / 24.6 |
+    | 5 | v8n, 320 | same as 4 | 0.54 | 5/10 FAIL | 29.3 / 27.4 |
+
+    Run 4 check frames: `0.83 0.87 0.73 0.61 0.70 0.78 0.73 0.78 0.84 0.65 -> >0.60 in 10/10 -> PASS`. Run 5 is the control for run 4's brighter light: light raised v8n from 0.47 to 0.54, the model change raised it to 0.77. The laptop webcam caps docked fps at about 30, so laptop fps says little about the YOLO cost; E4 numbers come from the Pi only. The ncnn decode in `vision.py` matches the ultralytics predictor on its `bus.jpg` sample to 4 decimals and to the pixel (person 0.8111, bus 0.8461 for YOLO11n at 320; also checked for v8n at 320 and 640). `pytest` 68 passed (after the code-review fixes).
+  - evidence (Pi half, 2026-11-30, Pi 5 with the CSI Camera Module 3 at 640×480 (`picam`), one user; `python vision.py phone --web` over SSH, with the page open on another device, so lifted fps includes the page's JPEG encoding on another thread; logs on the Pi in `~/c3-web-run{1,3,4}.log`):
+
+    | run | what happened | lifted conf median | check frames >0.60 | fps docked / lifted |
+    |---|---|---|---|---|
+    | 1 | camera aimed at the ceiling at the start; conf jumped between 0.00 and 0.79 | 0.29 | 1/10 FAIL | 30.0 / 24.6 |
+    | 2 | no Lift press reached the check (a tab left open from run 1 had stopped polling; fixed) | – | no result | 30.0 / – |
+    | 3 | Lift before the phone was in frame and the phone lowered before Finish; about 18 s steady at 0.65–0.84 between | 0.62 | 6/10 FAIL | 30.0 / 24.5 |
+    | 4 | pose held before Lift, Finish pressed while still holding | 0.91 (p10 0.01, >0.60 in 87%) | 9/10 PASS | 30.0 / 23.9 |
+
+    Run 4: `check frames: 0.00 0.91 0.93 0.93 0.94 0.91 0.92 0.91 0.93 0.86 -> >0.60 in 9/10 -> PASS`. Docked fps is the camera's 30 fps cap (`PicamCapture` asks for 30), not the pipeline's limit. Lifted fps 23.9–24.6 is with the web page on; E4 measures it again without `--web`. Before the Pi run, `cmd_phone` gave `picam` frames timestamp 0 and MediaPipe's VIDEO mode would reject the second frame; it now uses `is_camera()`. On the Pi, the test that runs the real export passes.
+  - open:
+    - The pass held a pose found while watching the page. Runs 1 and 3 show that a phone partly out of frame scores 0.00, so the camera aim on the stand matters; recheck it when the stand is final (M3 #18, E3 #29).
+    - The pass needed a bright room. In dim light conf drops toward the Gemini band; record it as an E5 case (dark room).
+    - README, `docs/report/focusdesk_plan.typ` and the `.mmd`/`.excalidraw` sources of diagrams 01 and 04 say YOLO11n. `docs/report/focusdesk_plan.pdf`, `01_architecture.png` and `04_data_flow.png` still say YOLOv8n until someone re-exports them (Typst with TH Sarabun New, Excalidraw); P1 slides must use the new name.
 - [ ] C4 Privacy crop + face blur — issue #14
   - deps: C2, C3 · files: `gateway/vision.py`
   - check: 20 saved crops → MediaPipe face detection finds 0 faces in 20/20

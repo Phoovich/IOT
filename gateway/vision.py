@@ -1,4 +1,4 @@
-"""Camera, MediaPipe EAR + head pitch (C1, C2), Hall-gated YOLOv8n (C3), privacy crop (C4).
+"""Camera, MediaPipe EAR + head pitch (C1, C2), Hall-gated YOLO11n (C3), privacy crop (C4).
 
 C1: MediaPipe Tasks FaceLandmarker (VIDEO mode) gives 478 face landmarks per frame; EAR is the mean
 of both eyes. MediaPipe >= 1.0 has no legacy `solutions.face_mesh`, so the landmarker needs the
@@ -10,6 +10,11 @@ face frames (EAR_open, pitch_neutral), decides eyes closed per frame with a pitc
 and sets drowsy_int from PERCLOS > 0.30 over 15 s (demo 10 s) or HEAD_DROP_DROWSY. The pipeline calibrates
 after start and again after every VisionPipeline.recalibrate(), which M3 calls on topic C3
 `desk/vision/calibrate` (the backend sends it on Calibrate, plan §1.3).
+
+C3: YOLO11n (plan §2 X13: YOLOv8n scored a phone in hand too low) exported to NCNN (imgsz=320) on the
+laptop with ultralytics, run here with the `ncnn` runtime only, so torch never reaches the Pi. While the
+phone is docked (VisionPipeline.phone_docked, set by M3 from desk/node/dock) YOLO does not run; when it is
+lifted, phone_conf is the best COCO class 67 (cell phone) score.
 
 C1 check (run from gateway/; the plan's fps check counts only when run on the Pi):
     python vision.py fps --seconds 60      # YOLO off: mean fps >= 12
@@ -23,6 +28,12 @@ its prompts and beeps, and --show adds a preview window on the laptop):
     python vision.py record reading        # 7 s look straight, then 25 s reading down, eyes open
     python vision.py record straight       # 7 s look straight, then 25 s more looking straight
     python vision.py drowsy                # drowsy_int must be 1 / 0 / 0, with the 15 s and the 10 s window
+
+C3 check (needs gateway/models/yolo11n_ncnn_model/; frames are never saved):
+    python vision.py phone                 # Enter toggles docked/lifted (Hall stub until M3), q + Enter ends:
+                                           # conf > 0.60 in >= 8 of 10 lifted frames, fps for both states
+    python vision.py phone --web           # same check, plus a LAN page on port 8080 with the live annotated
+                                           # camera and Dock/Lift/Finish buttons (webpreview.py)
 """
 
 from __future__ import annotations
@@ -31,8 +42,10 @@ import argparse
 import hashlib
 import math
 import platform
+import queue
 import statistics
 import sys
+import threading
 import time
 import urllib.request
 from collections import deque
@@ -86,6 +99,15 @@ PERCLOS_MIN_FACE_FRAC = 0.5
 # the PERCLOS window or the calibration: what was collected before it no longer describes the last seconds.
 MAX_GAP_S = 1.0
 
+# C3 (plan §4 C3; md lines 224-226). The ultralytics NCNN export takes one 3 x imgsz x imgsz RGB image in
+# [0, 1] and returns (4 + 80, candidates): box cx, cy, w, h in input pixels, then one sigmoid score per COCO class.
+COCO_CLASSES = 80
+LETTERBOX_FILL = 114  # ultralytics pads with this grey
+PHONE_CHECK_FRAMES = 10
+PHONE_CHECK_MIN_HITS = 8  # conf > CONFIG.phone_conf_confirm in >= 8 of the 10 frames
+# Each gate state at least this long. With one steady lift of >= 10 s, the 10 check frames are about >= 1 s apart.
+PHONE_CHECK_MIN_S = 10.0
+
 
 class Landmark(Protocol):
     x: float
@@ -103,10 +125,20 @@ class VisionState:
     fps: float
     # Not part of the §1.3 payload: HEAD_DROP_DROWSY fired (already folded into drowsy_int).
     head_drop: bool = False
+    # Not part of the §1.3 payload: the box behind phone_conf (x1, y1, x2, y2 frame pixels); None while YOLO is off.
+    phone_box: tuple[int, int, int, int] | None = None
 
     @property
     def face_found(self) -> bool:
         return self.head_pitch_deg is not None
+
+
+@dataclass(frozen=True)
+class PhoneHit:
+    """The best class-67 candidate in a frame: its raw score (no floor; consumers apply 0.30 / 0.60) and box."""
+
+    conf: float
+    box: tuple[int, int, int, int]  # x1, y1, x2, y2 in frame pixels
 
 
 @dataclass(frozen=True)
@@ -330,8 +362,96 @@ class FaceMesh:
         self._landmarker.close()
 
 
+def letterbox(frame_bgr: np.ndarray, size: int) -> tuple[np.ndarray, float, tuple[int, int]]:
+    """Resize keeping the aspect ratio and pad to size x size with grey, as ultralytics does.
+
+    Returns the RGB CHW float32 blob in [0, 1], the scale, and the (left, top) padding that map a box back.
+    """
+    h, w = frame_bgr.shape[:2]
+    scale = min(size / h, size / w)
+    nw, nh = round(w * scale), round(h * scale)
+    left, top = (size - nw) // 2, (size - nh) // 2
+    canvas = np.full((size, size, 3), LETTERBOX_FILL, np.uint8)
+    canvas[top:top + nh, left:left + nw] = cv2.resize(frame_bgr, (nw, nh), interpolation=cv2.INTER_LINEAR)
+    blob = np.ascontiguousarray(canvas[:, :, ::-1].transpose(2, 0, 1), dtype=np.float32) / 255.0
+    return blob, scale, (left, top)
+
+
+def decode_best(out: np.ndarray, class_id: int, scale: float, pad: tuple[int, int],
+                frame_hw: tuple[int, int]) -> PhoneHit:
+    """The highest-scoring candidate for class_id in one YOLO output, with its box mapped back to frame pixels.
+
+    Only the best box is needed (phone_conf is a max), so there is no NMS. Each class score is its own sigmoid,
+    so a candidate counts for class_id even when another class scores higher on it.
+    """
+    if out.ndim != 2 or out.shape[0] != 4 + COCO_CLASSES:
+        raise ValueError(
+            f"YOLO output shape {out.shape}, expected ({4 + COCO_CLASSES}, N): not a YOLO COCO detect export")
+    scores = out[4 + class_id]
+    i = int(np.argmax(scores))
+    cx, cy, bw, bh = (float(v) for v in out[:4, i])
+    h, w = frame_hw
+    xs = np.clip((np.array([cx - bw / 2, cx + bw / 2]) - pad[0]) / scale, 0, w)
+    ys = np.clip((np.array([cy - bh / 2, cy + bh / 2]) - pad[1]) / scale, 0, h)
+    return PhoneHit(conf=float(scores[i]), box=(round(xs[0]), round(ys[0]), round(xs[1]), round(ys[1])))
+
+
+def export_imgsz(model_dir: str | Path) -> int:
+    """The square input size the export was made with, from the metadata.yaml that ultralytics writes next to it
+    (`imgsz:` then one `- N` line per side). The graph has fixed shapes, so the input must use this size."""
+    meta = Path(model_dir) / "metadata.yaml"
+    lines = [line.strip() for line in meta.read_text(encoding="utf-8").splitlines()]
+    try:
+        i = lines.index("imgsz:")
+        sides = [int(line.removeprefix("-").strip()) for line in lines[i + 1:i + 3]]
+    except ValueError as exc:
+        raise ValueError(f"{meta} has no `imgsz:` list of two sizes") from exc
+    if len(sides) != 2 or sides[0] != sides[1]:
+        raise ValueError(f"{meta}: imgsz {sides} is not one square size")
+    return sides[0]
+
+
+class PhoneDetector:
+    """YOLO11n NCNN export run with the ncnn runtime: the Pi needs `pip install ncnn`, never ultralytics or torch.
+
+    YOLOv8n exports give the same output layout, so they load too (the C3 control runs used one). The input
+    size comes from the export itself, so pointing YOLO_MODEL_DIR at another export needs nothing else.
+    """
+
+    def __init__(self, model_dir: str = CONFIG.yolo_model_dir, class_id: int = CONFIG.yolo_phone_class) -> None:
+        import ncnn  # imported here so YOLO-off tools and the pure decode tests do not load it
+
+        param, weights = Path(model_dir) / "model.ncnn.param", Path(model_dir) / "model.ncnn.bin"
+        if not (param.is_file() and weights.is_file()):
+            raise FileNotFoundError(
+                f"no model.ncnn.param/.bin in {model_dir}. Export on the laptop (plan §1.7): "
+                f"`yolo export model=yolo11n.pt format=ncnn imgsz=320`, then copy yolo11n_ncnn_model/ there")
+        self.imgsz = export_imgsz(model_dir)
+        self.class_id = class_id
+        self.label = f"{Path(model_dir).name} imgsz={self.imgsz}"
+        self._ncnn = ncnn
+        self._net = ncnn.Net()
+        if self._net.load_param(str(param)) != 0 or self._net.load_model(str(weights)) != 0:
+            raise RuntimeError(f"ncnn could not load {param} / {weights}")
+        self._input = self._net.input_names()[0]
+        self._output = self._net.output_names()[0]
+
+    def detect(self, frame_bgr: np.ndarray) -> PhoneHit:
+        blob, scale, pad = letterbox(frame_bgr, self.imgsz)
+        with self._net.create_extractor() as ex:
+            ex.input(self._input, self._ncnn.Mat(blob))
+            ret, out = ex.extract(self._output)
+            if ret != 0:  # converting the empty Mat of a failed extract can crash the process
+                raise RuntimeError(f"ncnn extract({self._output!r}) failed with {ret}")
+            raw = np.array(out)
+        return decode_best(raw, self.class_id, scale, pad, frame_bgr.shape[:2])
+
+    def close(self) -> None:
+        self._net.clear()
+
+
 def annotate(frame: np.ndarray, landmarks: Sequence[Landmark] | None, state: VisionState) -> np.ndarray:
-    """Eye points + EAR/pitch/PERCLOS/fps labels, for /api/upload-frame (M7) and the --show preview."""
+    """Eye points, phone box and EAR/pitch/PERCLOS/YOLO/fps labels, for /api/upload-frame (M7) and --show."""
     out = frame.copy()
     h, w = out.shape[:2]
     if landmarks is not None and state.face_found:
@@ -344,14 +464,29 @@ def annotate(frame: np.ndarray, landmarks: Sequence[Landmark] | None, state: Vis
     cv2.putText(out, label, (10, 25), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
     cv2.putText(out, f"PERCLOS {state.perclos:.2f}{alarm}", (10, 50), cv2.FONT_HERSHEY_SIMPLEX, 0.7,
                 (0, 0, 255) if state.drowsy_int else (0, 255, 0), 2)
+    if state.yolo_active_int:
+        phone = (0, 0, 255) if state.phone_conf > CONFIG.phone_conf_confirm else (0, 165, 255)
+        if state.phone_box is not None and state.phone_conf >= CONFIG.phone_conf_ambiguous:
+            x1, y1, x2, y2 = state.phone_box
+            cv2.rectangle(out, (x1, y1), (x2, y2), phone, 2)
+        cv2.putText(out, f"YOLO on  phone {state.phone_conf:.2f}", (10, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.7, phone, 2)
+    else:
+        cv2.putText(out, "YOLO off (docked)", (10, 75), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 255, 0), 2)
     return out
 
 
 class VisionPipeline:
-    def __init__(self, face_mesh: FaceMesh | None = None, demo: bool = CONFIG.demo_mode) -> None:
+    def __init__(self, face_mesh: FaceMesh | None = None, phone: PhoneDetector | None = None,
+                 demo: bool = CONFIG.demo_mode) -> None:
+        # The YOLO gate: YOLO runs only while this is False. M3 sets it from desk/node/dock (phone_docked_int);
+        # until then the C3 check toggles it from the keyboard.
         self.phone_docked = True
         self.light_ok = True
         self._face_mesh = face_mesh or FaceMesh(video=True)
+        # Loaded on the first undocked frame unless given, so YOLO-off tools (C1, C2) never need the NCNN model.
+        # Live callers (M3 main.py, like cmd_phone) should pass phone=PhoneDetector(): a missing model then fails
+        # at startup, not on the first phone lift (and again on every lifted frame after it).
+        self._phone = phone
         self._fps = FpsMeter()
         self._drowsiness = DrowsinessTracker(PERCLOS_WINDOW_S_DEMO if demo else PERCLOS_WINDOW_S)
 
@@ -376,7 +511,13 @@ class VisionPipeline:
         position); now is the wall clock for fps (defaults to time.monotonic()).
         """
         h, w = frame.shape[:2]
+        yolo_on = not self.phone_docked  # read once: M3 flips it from the MQTT thread
         landmarks = self._face_mesh.detect(frame, ts_ms)
+        hit: PhoneHit | None = None
+        if yolo_on:
+            if self._phone is None:
+                self._phone = PhoneDetector()
+            hit = self._phone.detect(frame)
         fps = self._fps.tick(time.monotonic() if now is None else now)
         # A face whose pose solvePnP cannot solve counts as no face, here and in everything that reads face_found.
         pitch = head_pitch_deg(landmarks, w, h) if landmarks is not None else None
@@ -388,10 +529,11 @@ class VisionPipeline:
             head_pitch_deg=pitch_out,
             perclos=drowsy.perclos,
             drowsy_int=drowsy.drowsy_int,
-            phone_conf=0.0,  # C3
-            yolo_active_int=0,  # C3
+            phone_conf=hit.conf if hit is not None else 0.0,
+            yolo_active_int=int(yolo_on),
             fps=fps,
             head_drop=drowsy.head_drop,
+            phone_box=hit.box if hit is not None else None,
         )
         return state, annotate(frame, landmarks, state)
 
@@ -401,6 +543,8 @@ class VisionPipeline:
 
     def close(self) -> None:
         self._face_mesh.close()
+        if self._phone is not None:
+            self._phone.close()
 
 
 # ---------------------------------------------------------------- C1 check CLI
@@ -472,7 +616,7 @@ def frames(cap: cv2.VideoCapture | PicamCapture, live: bool) -> Iterator[tuple[n
 def _show(frame: np.ndarray, text: str = "") -> bool:
     """Draw the preview; False when the user pressed q."""
     if text:
-        cv2.putText(frame, text, (10, 80), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2)
+        cv2.putText(frame, text, (10, 105), cv2.FONT_HERSHEY_SIMPLEX, 0.7, (0, 200, 255), 2)
     cv2.imshow("FocusDesk vision", frame)
     return cv2.waitKey(1) & 0xFF != ord("q")
 
@@ -487,6 +631,7 @@ def _beep() -> None:
 
 
 def cmd_fps(args: argparse.Namespace) -> int:
+    pipe = VisionPipeline()  # before the camera opens, so a model load failure never leaves it held
     cap = open_source(args.source)
     camera = is_camera(args.source)
     pipe = VisionPipeline()
@@ -536,6 +681,7 @@ def cmd_ear(args: argparse.Namespace) -> int:
     prep, phase, gap = args.prep, args.phase_seconds, 2.0
     t_open, t_gap = prep, prep + phase
     t_closed, t_end = t_gap + gap, t_gap + gap + phase
+    pipe = VisionPipeline()  # before the camera opens, so a model load failure never leaves it held
     cap = open_source(args.source)
     camera = is_camera(args.source)
     pipe = VisionPipeline()
@@ -817,8 +963,194 @@ def cmd_drowsy(args: argparse.Namespace) -> int:
     return 0 if verdict == "PASS" else 2
 
 
+# ---------------------------------------------------------------- C3 check CLI
+
+
+@dataclass
+class GateStats:
+    frames: int = 0
+    seconds: float = 0.0
+
+    @property
+    def fps(self) -> float:
+        return self.frames / self.seconds if self.seconds > 0 else 0.0
+
+
+@dataclass
+class PhoneRun:
+    """What the C3 check keeps: frame time per gate state, and phone_conf of every lifted frame."""
+
+    docked: GateStats = field(default_factory=GateStats)
+    lifted: GateStats = field(default_factory=GateStats)
+    lifted_conf: list[float] = field(default_factory=list)
+    last_t: float | None = None
+
+    def add(self, t: float, state: VisionState) -> None:
+        """t is the wall clock after the frame was processed. Each frame-to-frame interval counts toward the gate
+        state of the frame that ends it; the first frame (model warm-up) only starts the clock."""
+        if self.last_t is not None:
+            stats = self.lifted if state.yolo_active_int else self.docked
+            stats.frames += 1
+            stats.seconds += t - self.last_t
+            if state.yolo_active_int:
+                self.lifted_conf.append(state.phone_conf)
+        self.last_t = t
+
+    @property
+    def check_conf(self) -> list[float]:
+        """PHONE_CHECK_FRAMES lifted frames, each from the middle of one of 10 equal slices of all lifted frames
+        in order (joined across lift periods). With one steady lift at a steady fps they are evenly spaced in time
+        and skip its first and last moments; a second lift can put a pick right after its toggle."""
+        n = len(self.lifted_conf)
+        if n < PHONE_CHECK_FRAMES:
+            return []
+        return [self.lifted_conf[int((k + 0.5) * n / PHONE_CHECK_FRAMES)] for k in range(PHONE_CHECK_FRAMES)]
+
+    @property
+    def invalid(self) -> str | None:
+        short = [f"{name} {s.seconds:.1f} s" for name, s in (("docked", self.docked), ("lifted", self.lifted))
+                 if s.seconds < PHONE_CHECK_MIN_S]
+        if short:
+            return f"{', '.join(short)} (each state needs >= {PHONE_CHECK_MIN_S:g} s)"
+        if len(self.lifted_conf) < PHONE_CHECK_FRAMES:
+            return f"only {len(self.lifted_conf)} lifted frames (needs >= {PHONE_CHECK_FRAMES})"
+        return None
+
+    @property
+    def hits(self) -> int:
+        return sum(c > CONFIG.phone_conf_confirm for c in self.check_conf)
+
+
+def _stdin_lines() -> queue.Queue[str]:
+    """Lines typed in the terminal, read on a daemon thread so the camera loop never waits for a key.
+
+    Works over SSH on the headless Pi too. End of input counts as "q".
+    """
+    lines: queue.Queue[str] = queue.Queue()
+
+    def read() -> None:
+        for line in sys.stdin:
+            lines.put(line.strip().lower())
+        lines.put("q")
+
+    threading.Thread(target=read, daemon=True).start()
+    return lines
+
+
+def _phone_report(run: PhoneRun, source: str, size: tuple[int, int], model: str) -> tuple[str, str]:
+    conf = np.array(run.lifted_conf) if run.lifted_conf else np.zeros(1)
+    head = (
+        f"C3 phone: host={platform.node()} ({platform.system()} {platform.machine()}) source={source} "
+        f"size={size[0]}x{size[1]} model={model} | docked (YOLO off): frames={run.docked.frames} "
+        f"seconds={run.docked.seconds:.1f} fps={run.docked.fps:.1f} | lifted (YOLO on): frames={run.lifted.frames} "
+        f"seconds={run.lifted.seconds:.1f} fps={run.lifted.fps:.1f} | lifted conf median={np.median(conf):.2f} "
+        f"p10={np.percentile(conf, 10):.2f} >{CONFIG.phone_conf_confirm:.2f} in "
+        f"{100 * np.mean(conf > CONFIG.phone_conf_confirm):.0f}% of lifted frames"
+    )
+    if run.invalid is not None:
+        return "INVALID", f"{head} | {run.invalid} -> INVALID run, do it again"
+    verdict = "PASS" if run.hits >= PHONE_CHECK_MIN_HITS else "FAIL"
+    picks = " ".join(f"{c:.2f}" for c in run.check_conf)
+    return verdict, (
+        f"{head} | check frames: {picks} -> >{CONFIG.phone_conf_confirm:.2f} in {run.hits}/{PHONE_CHECK_FRAMES} "
+        f"-> {verdict} (>= {PHONE_CHECK_MIN_HITS}/{PHONE_CHECK_FRAMES}; fps counts for E4 only on the Pi)"
+    )
+
+
+def _phone_status(pipe: VisionPipeline, state: VisionState, run: PhoneRun, gate_s: float,
+                  verdict: str, report: str, ended: bool = False) -> dict[str, Any]:
+    """What the --web page shows (webpreview.PAGE reads these keys)."""
+    return {
+        "gate": "docked" if pipe.phone_docked else "lifted",
+        "gate_s": gate_s,
+        "phone_conf": state.phone_conf,
+        "fps": state.fps,
+        "docked_s": run.docked.seconds,
+        "lifted_s": run.lifted.seconds,
+        "lifted_frames": len(run.lifted_conf),
+        "min_s": PHONE_CHECK_MIN_S,
+        "min_frames": PHONE_CHECK_FRAMES,
+        "confirm": CONFIG.phone_conf_confirm,
+        "ambiguous": CONFIG.phone_conf_ambiguous,
+        "verdict": verdict,
+        "report": report,
+        "ended": ended,
+    }
+
+
+def cmd_phone(args: argparse.Namespace) -> int:
+    """C3 check. Enter in the terminal (or the --web page's button) toggles the gate, standing in for the Hall
+    dock until M3."""
+    # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
+    # the first lifted frame, so that frame is not a model load.
+    detector = PhoneDetector()
+    pipe = VisionPipeline(phone=detector)
+    cap = open_source(args.source)
+    live = is_camera(args.source)
+    size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
+    run = PhoneRun()
+    print(
+        f"C3 phone check. The phone starts DOCKED (YOLO off): leave it on the desk and look at the screen for "
+        f">= {PHONE_CHECK_MIN_S:g} s. Then hold it in your hand in front of the camera, as if using it, and press "
+        f"Enter (LIFTED, YOLO on); keep holding it for >= {PHONE_CHECK_MIN_S:g} s. Enter again docks it. "
+        f"Type q and Enter to finish.",
+        flush=True,
+    )
+    keys = _stdin_lines()
+    preview = None
+    if args.web is not None:
+        from webpreview import WebPreview
+
+        preview = WebPreview(args.web, keys)
+        print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
+    verdict, line = "INVALID", ""
+    state: VisionState | None = None
+    gate_since = time.monotonic()
+    next_status = gate_since + 1.0
+    try:
+        for frame, ts_ms in frames(cap, live):
+            stop = False
+            while not keys.empty():
+                key = keys.get_nowait()
+                if key == "q":
+                    stop = True
+                    break
+                pipe.phone_docked = not pipe.phone_docked
+                gate_since = time.monotonic()
+                print(f"gate: {'DOCKED (YOLO off)' if pipe.phone_docked else 'LIFTED (YOLO on)'}", flush=True)
+            if stop:
+                break
+            state, annotated = pipe.process(frame, ts_ms)
+            now = time.monotonic()
+            run.add(now, state)
+            if now >= next_status:
+                gate = f"lifted phone_conf {state.phone_conf:.2f}" if state.yolo_active_int else "docked"
+                print(f"  {gate} {now - gate_since:.0f}s fps {state.fps:.1f}", flush=True)
+                next_status = now + 1.0
+                if preview is not None:
+                    verdict, line = _phone_report(run, args.source, size, detector.label)
+            if preview is not None:
+                preview.publish(annotated, _phone_status(pipe, state, run, now - gate_since, verdict, line))
+            if args.show and not _show(annotated):
+                break
+    except KeyboardInterrupt:
+        pass
+    finally:
+        pipe.close()
+        cap.release()
+        cv2.destroyAllWindows()
+    verdict, line = _phone_report(run, args.source, size, detector.label)
+    if preview is not None:
+        line += " | web preview on"
+        if state is not None:
+            preview.publish(annotated, _phone_status(pipe, state, run, 0.0, verdict, line, ended=True))
+        preview.close(linger_s=2.0)  # long enough for an open page to poll the verdict
+    print(line)
+    return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="C1 and C2 checks for the vision pipeline (YOLO off).")
+    p = argparse.ArgumentParser(description="C1, C2 and C3 checks for the vision pipeline.")
     sub = p.add_subparsers(dest="cmd", required=True)
     f = sub.add_parser("fps", help="C1: mean fps of the EAR pipeline")
     f.add_argument("--seconds", type=float, default=60.0)
@@ -839,8 +1171,14 @@ def main(argv: Sequence[str] | None = None) -> int:
     for name in C2_EXPECT:
         d.add_argument(f"--{name}", default=str(CLIP_DIR / f"{name}.mp4"), help=f"{name} clip")
     d.add_argument("--sweep", action="store_true", help="also print drowsy_int for other closed-eye ratios")
+    ph = sub.add_parser("phone", help="C3 check: YOLO phone_conf while lifted, fps docked vs lifted")
+    ph.add_argument("--source", default=CONFIG.camera_source, help="webcam index or video file")
+    ph.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
+    ph.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
+                    help="serve a LAN page with the live annotated camera, conf, fps and Dock/Lift/Finish buttons")
     args = p.parse_args(argv)
-    return {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy}[args.cmd](args)
+    commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone}
+    return commands[args.cmd](args)
 
 
 if __name__ == "__main__":

@@ -145,11 +145,12 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
     [X9], [software มี DHT11 library], [ตัดออก ใช้ kernel `w1-gpio` อ่าน `KY-001`], [ไม่มี dependency เพิ่ม],
     [X10], [Raspberry Pi 4 4GB], [Raspberry Pi 5 8GB (บอร์ดที่ทีมมีจริง)], [CPU เร็วขึ้น FPS น่าจะสูงกว่าที่ xlsx คาด; 1-Wire ใช้ `w1-gpio-pi5`; ไฟ 3 A จำกัด USB รวม 600 mA],
     [X11], [ESP32 DevKit V1 (`GPIO22`/`25`/`34`)], [ESP32-S3-N16R8 (บอร์ดที่ทีมมีจริง)], [S3 ไม่มี `GPIO22`/`25`/`34` และ PSRAM ใช้ `GPIO26`–`37` จึงย้าย SCL→`47`, LDR→`4`, relay→`5`],
+    [X12], [YOLOv8n NCNN `imgsz=320`], [YOLO11n NCNN `imgsz=320` (ทีมเลือกเมื่อ 29 พ.ย. 2569 จากผลขั้น C3)], [YOLOv8n ให้คะแนนมือถือในมือ (ค่ากลาง) 0.47–0.54 ทั้งที่ `imgsz` 320 และ 640 ซึ่งอยู่ในช่วง 0.30–0.60 ที่ต้องส่ง Gemini ส่วน YOLO11n ได้ 0.77 รูปแบบผลลัพธ์เหมือนกัน บนโน้ตบุ๊กช้ากว่าเล็กน้อย (24.6 กับ 27.4 fps ตอนยกมือถือ) ต้องวัดบน Pi ในขั้น E4],
   ),
   caption: [การเปลี่ยนแปลงจากแบบใน md ทั้งหมด],
 ) <tbl-changes>
 
-ส่วนที่คงไว้ตาม md ได้แก่ กล้องเงย +15° บนแท่นสูง 28 cm, HC-SR04 บนยอดแท่นพร้อม divider 1 kΩ/1.8 kΩ, MediaPipe EAR + `solvePnP` head pitch + calibration 5 วินาที, YOLOv8n NCNN `imgsz=320`, การครอปและเบลอหน้าก่อนส่ง Gemini, FastAPI + SQLite + InfluxDB v2 และ Flux ที่ใส่ `toFloat()` ก่อน `union()`
+ส่วนที่คงไว้ตาม md ได้แก่ กล้องเงย +15° บนแท่นสูง 28 cm, HC-SR04 บนยอดแท่นพร้อม divider 1 kΩ/1.8 kΩ, MediaPipe EAR + `solvePnP` head pitch + calibration 5 วินาที, YOLO NCNN `imgsz=320` (รุ่นของโมเดลเปลี่ยนตาม X12), การครอปและเบลอหน้าก่อนส่ง Gemini, FastAPI + SQLite + InfluxDB v2 และ Flux ที่ใส่ `toFloat()` ก่อน `union()`
 
 // ============================================================
 = อุปกรณ์: มีแล้ว และต้องซื้อ
@@ -179,7 +180,7 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 ]
 
 - *MCU-03 ESP32-S3-N16R8*: อ่าน `MPU6050` (การเอนพนักเก้าอี้และการขยับตัว), `KY-018` (แสง), `KY-003` (แท่นมือถือ) และคุม `KY-019` relay ของพัดลม ใช้ไฟ USB 5 V
-- *MCU-01 Raspberry Pi 5*: รันกล้อง MediaPipe และ YOLOv8n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
+- *MCU-01 Raspberry Pi 5*: รันกล้อง MediaPipe และ YOLO11n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
 - *โน้ตบุ๊ก*: Mosquitto, FastAPI backend (fusion + SQLite), InfluxDB v2 และ web dashboard ทั้งหมดอยู่บน phone hotspot 2.4 GHz เพราะ ESP32 ใช้ได้แค่ 2.4 GHz
 
 // ============================================================
@@ -372,7 +373,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
     [*ขั้น*], [*ทำอะไร*], [*เกณฑ์ผ่าน*],
     [C1], [MediaPipe EAR บน RPi], [≥ 12 fps ตอน YOLO ปิด; EAR ลืมตา − หลับตา ≥ 0.08],
     [C2], [head pitch, calibration 5 s, PERCLOS], [คลิปหลับตา / ก้มอ่าน / มองตรง ได้ `drowsy_int` = 1 / 0 / 0],
-    [C3], [YOLOv8n NCNN เปิดตามแท่นมือถือ], [ถือมือถือ conf > 0.60 ใน ≥ 8/10 เฟรม; บันทึก fps ทั้งสองสถานะ],
+    [C3], [YOLO11n NCNN เปิดตามแท่นมือถือ], [ถือมือถือ conf > 0.60 ใน ≥ 8/10 เฟรม; บันทึก fps ทั้งสองสถานะ],
     [C4], [ครอป + เบลอหน้า], [20 ภาพที่บันทึก ตรวจไม่พบใบหน้าเลยทั้ง 20],
     [C5], [Gemini verify + session coach], [10/10 ตอบ JSON ตาม schema; p95 < 5 s; coach ได้ข้อความไทยไม่ว่าง],
   ),
