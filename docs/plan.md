@@ -83,12 +83,14 @@ Keepalive 15 s on both clients.
 
 ### 1.4 Fan rule (two layers)
 
-Backend `decide_fan(state) -> (on: bool, reason)` (pure function):
+Backend `decide_fan(state) -> (on: bool, reason)` (pure function in `server/backend/app/fusion.py`, first match wins):
 - `seated_int==0` → OFF, `AWAY`
-- any input older than 15 s or any LWT `offline` → OFF, `STALE`
-- `(drowsy_int==1 or HEAD_DROP_DROWSY) and light_ok_int==1` → ON, `DROWSY`, hold ≥60 s (demo: 10 s)
-- `temp_c > 30` → ON, `HEAT`
+- any input (topics 1, 3, 4) older than 15 s or never received, or any LWT `offline` → OFF, `STALE`
+- `drowsy_int==1 and light_ok_int==1` → ON, `DROWSY`, hold ≥60 s (demo: 10 s) after the last drowsy reading; `AWAY` or `STALE` ends the hold
+- `temp_c > 30` → ON, `HEAT`; stays ON until `temp_c < 29.5` (hysteresis, so DS18B20 noise at 30 °C does not flap the relay)
 - else OFF
+
+`HEAD_DROP_DROWSY` is decided on the Pi and folded into `drowsy_int` (C2), so the backend trusts `drowsy_int` and does not rebuild head drop from `head_pitch_deg` and `ear` (a second detector with its own EAR baseline would disagree with C2, for example when reading with the head down). Fusion ticks every 1 s, publishes C1 on change and every 5 s, skips publishing while MQTT is down (paho would replay queued commands late), and publishes OFF when the backend stops.
 
 ESP32 local guard (runs even if backend dies), relay HIGH only if all hold:
 - last `desk/fan/cmd.fan_on_int==1` and received <15 s ago
@@ -99,7 +101,7 @@ Else relay LOW. Boot state LOW.
 ### 1.4b Slouch rule (option A, operator chose 2026-11-25; nothing clipped to the user)
 
 Forward slouch moves the chest toward the stand and tilts the head down. Backend `decide_slouch(state, baseline) -> slouch_int` (pure function):
-- baseline from `/api/calibrate` (5 s, user sitting upright): `dist_baseline_cm` (median `dist_cm`), `pitch_neutral` (head), `chair_tilt_neutral` (median `chair_tilt_deg`)
+- baseline from `/api/calibrate` (5 s, user sitting upright): `dist_baseline_cm` (median `dist_cm`), `pitch_neutral` (head), `chair_tilt_neutral` (median `chair_tilt_deg`), plus `ear_baseline` (kept with the baseline for M6 `/api/state`). Until M6 adds the endpoint, the backend takes these from the first unbroken 5 s of seated readings in each session; `posture_state` is written from then on
 - candidate when `seated_int==1` and `dist_baseline_cm - dist_cm >= SLOUCH_DIST_CM` (12, tune in M5) and `head_pitch_deg - pitch_neutral >= SLOUCH_HEAD_DEG` (10)
 - `slouch_int=1` after the candidate holds 60 s (demo 5 s); resets when it breaks for 3 s
 - `dist_delta_cm = dist_baseline_cm - dist_cm` is logged every tick
@@ -328,6 +330,9 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - slouch unit check: `pytest server/backend/tests/test_slouch.py` covers dist −15 cm + head +12° held 60 s → 1; same held 59 s → 0; dist −15 cm + head +2° (leaning in, head up) → 0; dist −5 cm + head +12° → 0; break 3 s → resets
   - slouch live check `[HUMAN]` (demo hold 5 s): calibrate upright, hunch forward → `posture_state.slouch_int`=1 within 6 s; sit up → 0 within 4 s; tune `SLOUCH_DIST_CM` here and record the value
   - live check `[HUMAN]`: stand up → fan OFF ≤2 s; `docker compose stop backend` → fan OFF ≤15 s; unplug RPi → fan OFF ≤25 s
+  - unit checks pass (2026-11-28): `test_fusion.py` has the 6 cases above plus rule order, stale/missing inputs, LWT offline, drowsy hold and HEAT hysteresis; `test_slouch.py` has the 5 cases above (break 3 s → 0, 2 s bridged, and hunched again after a 2 s break keeps 1) plus threshold edges, missing readings and flicker at the threshold; `test_fusion_engine.py` runs Ingest + Fusion offline on the fake-publisher payloads (C1 payload, QoS 1, 5 s refresh, stale after 15 s, holds, no publish while disconnected, auto-calibration → `slouch_int` 1 after 5 s hunched, 0 after 3 s upright, head down while the Pi says `drowsy_int` 0 keeps the fan OFF). Backend suite 165 passed, 0 skipped (2026-11-30, after the review fixes: slouch reset after a break > 3 s, not ≥ 3 s; backend head-drop rebuild removed)
+  - partial (fake publisher, 2026-11-28): `bash server/backend/scripts/m5_e2e.sh` on Docker 27.4 (Windows, Git Bash), session `sess_20261128_160330`, 8 scenarios over 2 min. `desk/fan/cmd` (mosquitto_sub) refreshed every 5 s and followed every scenario: S1 drowsy + light → `DROWSY` on 1 s after the first reading, auto-baseline 5 s later (dist 53.4 cm, pitch 11.5°); S2 temp ~31 °C → `HEAT`; S3 hunched (dist 40 cm, head +13.5°) → fan `OFF`, `slouch_int` 1 5 s after the first hunched reading (dist_delta 13.4 cm); S4 upright → `slouch_int` 0 3 s after the last hunched reading; S5 seated 0 → `AWAY` in 1 s; S6 drowsy in the dark → `OFF`; S7 gw LWT offline → `STALE` in 1 s; S8 drowsy → `DROWSY`, then `docker compose stop backend` → `{"fan_on_int":0,"reason":"OFF"}` published 1 s later. Influx: 28 actuator_events (STALE 9, DROWSY 6, HEAT 3, OFF 8, AWAY 2), 88 posture_state (slouch_int 1 in 11); `influx_check.py` 20/21 §1.5 fields with the right type, only `phone_distraction_int` missing (M7 writes it); 0 `field type conflict`; backend log has no errors; pytest in the image 176 passed. Each scenario is a new publisher process that sends `offline` on exit, so every boundary shows ~1 s of `STALE` and resets the drowsy hold (covered by the unit tests instead)
+  - pending: both `[HUMAN]` checks on the ESP32 (M2 #17, relay H5 #6) and the Pi (M3 #18)
 - [ ] M6 SQLite state — issue #21
   - deps: M5 · files: `server/backend/app/state.py`
   - check: calibrate, `docker compose restart backend`, `GET /api/state` returns same `session_id`, `ear_baseline`, `pitch_neutral`, `dist_baseline_cm`, `chair_tilt_neutral`
