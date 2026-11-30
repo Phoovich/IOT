@@ -1062,7 +1062,7 @@ def cmd_phone(args: argparse.Namespace) -> int:
     detector = PhoneDetector()
     pipe = VisionPipeline(phone=detector)
     cap = open_source(args.source)
-    is_camera = args.source.isdigit()
+    live = is_camera(args.source)
     size = (int(cap.get(cv2.CAP_PROP_FRAME_WIDTH)), int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT)))
     run = PhoneRun()
     print(
@@ -1076,7 +1076,7 @@ def cmd_phone(args: argparse.Namespace) -> int:
     gate_since = time.monotonic()
     next_status = gate_since + 1.0
     try:
-        for frame, ts_ms in frames(cap, is_camera):
+        for frame, ts_ms in frames(cap, live):
             stop = False
             while not keys.empty():
                 key = keys.get_nowait()

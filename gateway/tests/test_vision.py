@@ -667,12 +667,26 @@ class FakeWebcam(FakeCamera):
         return super().read()
 
     def get(self, prop: int) -> float:
-        return 0.0
+        return 0.0  # like PicamCapture: no video position, so live sources must use the wall clock
 
 
+class VideoModeMesh(FakeFaceMesh):
+    """Raises like MediaPipe's VIDEO mode when a frame timestamp does not increase."""
+
+    def __init__(self) -> None:
+        self.last_ts = -1
+
+    def detect(self, frame: np.ndarray, ts_ms: int = 0) -> None:
+        if ts_ms <= self.last_ts:
+            raise ValueError(f"Input timestamp must be monotonically increasing: {ts_ms} after {self.last_ts}")
+        self.last_ts = ts_ms
+        return None
+
+
+@pytest.mark.parametrize("source", ["0", "picam"])
 @pytest.mark.parametrize("end", ["q", "ctrl-c"])
 def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
-        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], end: str) -> None:
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], end: str, source: str) -> None:
     clock = [0.0]
     script = [(12.0, ""), (24.0, "q")] if end == "q" else [(12.0, "")]
     phone = FakePhone(conf=0.9)
@@ -682,10 +696,10 @@ def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, script))
     monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
-    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FakeFaceMesh())
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
 
-    code = vision.cmd_phone(argparse.Namespace(source="0", show=False))
+    code = vision.cmd_phone(argparse.Namespace(source=source, show=False))
 
     out = capsys.readouterr().out.splitlines()
     assert code == 0 and out[-1].endswith(f"-> PASS (>= {PHONE_CHECK_MIN_HITS}/{PHONE_CHECK_FRAMES}; "
