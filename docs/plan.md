@@ -77,6 +77,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 | 7 | `desk/gw/status` | RPi LWT | backend, ESP32 | 1, retained | — | `"online"`/`"offline"` |
 | C1 | `desk/fan/cmd` | backend | ESP32 | 1 | on change + every 5 s refresh | `{"fan_on_int":1,"reason":"DROWSY"}` |
 | C2 | `desk/vision/light_gate` | backend | RPi | 1, retained | on change | `{"light_ok_int":0}` |
+| C3 | `desk/vision/calibrate` | backend | RPi | 1, not retained | on Calibrate (`/api/calibrate`) | `{"session_id":"sess_20261130_052010"}` |
 
 Keepalive 15 s on both clients.
 
@@ -271,10 +272,19 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - evidence (EAR half, 2026-11-29, laptop webcam 640×480, one user): `python vision.py ear --show` → eyes open n=300/300 face frames, mean EAR 0.268 (sd 0.023); eyes closed n=300/300, mean 0.030 (sd 0.021); diff 0.237 (≥0.08) PASS. `pytest` 7 passed. The 12 EAR landmark indices match MediaPipe's own eye contours (`FaceLandmarksConnections`): p2/p6 and p3/p5 sit at the same position on the upper/lower lid.
   - evidence (fps half, 2026-11-30, Pi 5 `cedt-pi`, Camera Module 3, one user seated): `python vision.py fps --seconds 60` → `source=picam size=640x480 frames=1803 seconds=60.0 fps_mean=30.0 fps_std_1s=0.3 fps_min_1s=29 face_found=59.2% -> PASS`; `get_throttled` 0x0, 48.8 °C. 30 fps is the camera's frame rate, so the pipeline keeps up with every frame; a 10 s run with a face in 95% of frames also gave 30.1 fps. `--source 0` (`cv2.VideoCapture`) reads no frames from the CSI camera, hence the `picam` source.
   - open: face_found was 59% with the camera on the desk instead of the 28 cm stand at +15°; recheck framing once H9 is built.
-- [ ] C2 Head pitch + calibration + PERCLOS — issue #12
-  - deps: C1 · files: `gateway/vision.py`
-  - do: solvePnP 6 landmarks; 5 s calibration → `EAR_open`, `pitch_neutral`; thresholds 0.75× (<15°), 0.55× (15–32°), `HEAD_DROP_DROWSY` (>35° for 3 s + low EAR); PERCLOS window 15 s (demo 3 s)
+- [x] C2 Head pitch + calibration + PERCLOS (done 2026-11-29) — issue #12
+  - deps: C1 · files: `gateway/vision.py`; topic C3 in `gateway/topics.py` and `server/backend/app/topics.py`
+  - do: solvePnP 6 landmarks; 5 s calibration → `EAR_open`, `pitch_neutral`; eyes closed when EAR < 0.75× `EAR_open` (pitch <15°) or < 0.15× (≥15°); `HEAD_DROP_DROWSY` (>35° for 3 s + low EAR); PERCLOS window 15 s (demo 10 s); `drowsy_int`=1 when PERCLOS > 0.30 (md line 239) or `HEAD_DROP_DROWSY`
   - check: on 3 recorded clips (eyes closed / reading down / looking straight) → `drowsy_int` = 1 / 0 / 0
+  - commands (from `gateway/`): `python vision.py record closed|reading|straight` (7 s looking straight for calibration, then 25 s of the action; clips go to gitignored `eval/data/c2/` and are never committed; the prompts print to the terminal and beep, so it runs over SSH on the headless Pi, and `--show` adds a preview window on the laptop); `python vision.py drowsy` (checks the 15 s and the demo window; `--sweep` also prints other ratios and windows)
+  - changes from md (operator, 2026-11-29, from the clips below): reading band 0.55× → 0.15×, because reading down gave EAR 0.26× `EAR_open` (p10 0.20×) and closed eyes 0.05×, so 0.55× called 87% of reading frames closed. Demo window 3 s → 10 s, because the reading clip read PERCLOS 0.60 in 3 s (the eyes drop before the head passes 15°), 0.36 in 5 s, 0.23 in 8 s and 0.18 in 10 s.
+  - design: `head_pitch_deg` is raw solvePnP pitch, positive = chin down; the backend subtracts its own `pitch_neutral` (§1.4b). Above 32° the 0.15× band still applies. Calibration needs 5 s of face frames with no face gap over 1 s. PERCLOS skips no-face frames, reads 0.0 until one full window has passed since calibration or since a frame gap over 1 s, and is not trusted while most window frames have no face. Landmarks that make solvePnP fail count as a no-face frame. A clip counts as `drowsy_int`=1 if any frame is 1. A clip that never calibrates, or ends less than one window after calibration, is invalid. The gateway calibrates on the first 5 s of face frames after start, and again after every `VisionPipeline.recalibrate()`, which drops the old `EAR_open` and `pitch_neutral`. M3 (#18) calls it on any message on topic C3 `desk/vision/calibrate` and ignores the payload. The backend sends C3 on Calibrate (`/api/calibrate`, M6 #21 and D3 #25), so the gateway and the backend take their baselines from the same upright 5 s and a new user never inherits the last user's.
+  - evidence (2026-11-29, laptop webcam 640×480, one user, three 32 s clips at 15 fps): `python vision.py drowsy` → `window 15s = 1/0/0, window 10s = 1/0/0 (want 1/0/0) -> PASS`. Per clip, closed / reading / straight (same clips and settings, from the `--sweep` run): face 100% in each; `EAR_open` 0.234 / 0.260 / 0.227; pitch minus neutral, median −2.7° / +20.0° / −1.0°; EAR/`EAR_open` median 0.05 / 0.26 / 1.02; max PERCLOS 1.00 / 0.12 / 0.16 (15 s window) and 1.00 / 0.18 / 0.19 (10 s); the closed clip turns drowsy at 20.0 s with the 15 s window. After the review fixes (frame-gap and calibration-gap rules, invalid short clips, solvePnP errors) the same command on the same clips still gives `1/0/0` for both windows -> PASS. `pytest` 47 passed, and 50 after the 2026-11-30 review fixes (`recalibrate()`, `record` without `--show`, topic C3), which do not change how clips are scored.
+  - open:
+    - The thresholds come from one user on the laptop webcam. Recheck them on the Pi camera (H8 #9) and with the E2b reading-down clips.
+    - Backend fusion (M5 #20) rebuilds head drop with EAR < 0.55×, which a reader with the head >35° down would trip. It should use 0.15× or trust `drowsy_int`.
+    - With no face, `ear` and `head_pitch_deg` are published as 0.0, and backend fusion and slouch read them as real values (for example as `pitch_neutral` 0 if the face is missing during their calibration). M3 (#18) and M5 should agree on skipping those frames.
+    - With synthetic landmark noise (1–2 px), solvePnP sometimes flips to the mirror pose at 50° or more past neutral, which restarts the 3 s head-drop timer; PERCLOS still fires after one window. Check the noise on the Pi camera before changing the solver.
 - [ ] C3 Hall-gated YOLOv8n — issue #13
   - deps: C1, H4 (stub the gate with a keyboard toggle until M3) · files: `gateway/vision.py`
   - do: export `yolov8n` to NCNN imgsz=320 on laptop, copy to RPi; class 67; run only while `phone_docked_int==0`
@@ -377,7 +387,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] V1 Shot list — issue #34
   - deps: D3, E1–E4 · files: `video/shotlist.md`
   - do: md §เกณฑ์ 15 timeline, edited for X1–X3 (slouch shot = hunch toward the desk → distance drop + head tilt, no wearable; Hall dock + magnet; relay on ESP32)
-  - check: table maps every rubric criterion 1–15 to ≥1 shot; demo-mode labels present (PERCLOS 3 s, slouch 5 s)
+  - check: table maps every rubric criterion 1–15 to ≥1 shot; demo-mode labels present (PERCLOS 10 s, slouch 5 s)
 - [ ] V2 Record + edit `[HUMAN]` — issue #35
   - deps: V1
   - check: `ffprobe` duration ≤ 300 s; uploaded to myCourseVille before 2026-12-02 09:00
