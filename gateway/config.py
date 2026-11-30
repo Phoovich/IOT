@@ -25,6 +25,10 @@ class Config:
     seated_max_cm: float = 90.0
     too_close_cm: float = 40.0
     hc_sr04_max_distance_m: float = 2.0
+    hc_sr04_echo_timeout_s: float = 0.030
+    hc_sr04_ping_gap_s: float = 0.060  # HC-SR04 measurement cycle, from one ping to the next
+    # At 25 °C. The room runs 25-31 °C, where sound is up to 1% faster, so a read is at most ~1 cm short at 100 cm.
+    speed_of_sound_m_s: float = 346.0
     camera_size: tuple[int, int] = (640, 480)
     # "picam" (Pi CSI camera, Camera Module 3 via picamera2), a webcam index ("0") or a video file path.
     # Default: picam on the Pi (aarch64), webcam 0 elsewhere.

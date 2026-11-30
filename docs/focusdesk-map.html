@@ -535,7 +535,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
       lede: 'Sits on top of the 28 cm stand and bounces sound off your chest. It tells us whether you’re in the chair, whether you’re too close to the screen, and, together with the camera, whether you’re slouching forward.',
       pills: ['Rubric #1 sensor type', 'Rubric #4 gateway sensor', 'No slack: needed for 2 points'],
       wiring: {
-        aria: 'Raspberry Pi pin 2 5V to VCC, pin 16 GPIO23 to Trig, HC-SR04 Echo through a 1 kilo-ohm resistor to pin 18 GPIO24, with a 1.8 kilo-ohm resistor from that point to ground, pin 6 GND to GND.',
+        aria: 'Raspberry Pi pin 2 5V to VCC, pin 16 GPIO23 to Trig, HC-SR04 Echo through a 1 kilo-ohm resistor to pin 18 GPIO24, with a 1 kilo-ohm and a 220 ohm resistor in series from that point to ground, pin 6 GND to GND.',
         gap: 60,
         board: board(RPI, ['pin 2 · 5V', 'pin 16 · GPIO23', 'pin 18 · GPIO24', 'pin 6 · GND']),
         module: { name: 'HC-SR04', sub: 'ultrasonic distance', color: '#1a5fb4', pins: ['VCC', 'Trig', 'Echo', 'GND'] },
@@ -549,16 +549,16 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
           '<rect x="371" y="252" width="18" height="32" rx="3" fill="var(--panel)" stroke="var(--fg)" stroke-width="2"/>' +
           '<path class="wire" style="stroke:var(--w-gnd)" d="M380 284 V296"/>' +
           '<circle cx="380" cy="236" r="6" fill="var(--w-sig)"/><circle cx="380" cy="296" r="6" fill="var(--w-gnd)"/>' +
-          '<text x="396" y="273" class="mono">1.8 kΩ</text>' +
-          '<text x="300" y="226" text-anchor="middle" class="mono" style="fill:var(--w-sig)">3.21 V here</text>',
+          '<text x="396" y="273" class="mono">1 kΩ + 220 Ω</text>' +
+          '<text x="300" y="226" text-anchor="middle" class="mono" style="fill:var(--w-sig)">2.75 V here</text>',
         legendExtra: '<span><i style="background:var(--w-sig)"></i>Echo (sensor → Pi), through the resistors</span>'
       },
-      warn: 'The sensor’s Echo pin outputs <b>5 V</b>, but the Pi’s pins only take <b>3.3 V</b>. The two resistors drop it to 3.21 V. Before you connect GPIO24, check that point with a multimeter: it must read 3.3 V or less.',
+      warn: 'The sensor’s Echo pin outputs <b>5 V</b>, but the Pi’s pins only take <b>3.3 V</b>. The resistors drop it to 2.75 V. We had no multimeter, so check the colour bands before you connect GPIO24: brown-black-red (1 kΩ) from Echo to the junction, then red-red-brown (220 Ω) and another 1 kΩ in series down to ground.',
       facts: [
         ['What it sends', 'Every 2 s, on <code>desk/gw/desk_env</code>: <code>dist_cm</code>, <code>seated_int</code> (under 90 cm) and <code>too_close_int</code> (under 40 cm).'],
         ['How slouch is decided', 'You calibrate sitting upright. If you get 12 cm closer <i>and</i> your head tips down 10° for 60 s, the backend marks a slouch.']
       ],
-      steps: [['H6', 'Divider reads ≤3.3 V; 30/60/100 cm targets within ±3 cm; no hang without a target'], ['H9', 'Seated reads under 90 cm, empty chair over 90 cm']],
+      steps: [['H6', 'Divider checked by eye; 15/30/60/80 cm targets within ±3 cm; no hang without a target'], ['H9', 'Seated reads under 90 cm, empty chair over 90 cm']],
       sim: 'dist'
     },
     {
