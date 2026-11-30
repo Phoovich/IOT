@@ -62,7 +62,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 | KY-019 relay | ESP32-S3 | S=GPIO5, VCC=5V from FAN-RAIL, GND common | COM–NO switches fan + |
 | HC-SR04 | RPi | VCC=5V(pin2), Trig=BCM23, Echo=BCM24 via 1 kΩ (series) / 1.8 kΩ (to GND) | Echo node = 3.21 V; 30 ms timeout; on top of 28 cm stand |
 | KY-001 DS18B20 (owned, not in xlsx) | RPi | DQ=BCM4, VCC=3.3V | `dtoverlay=w1-gpio-pi5,gpiopin=4` (Pi 5 overlay, present in `/boot/firmware/overlays`); read `/sys/bus/w1/devices/28-*/temperature` every 3 s in a thread |
-| CAM-01 | RPi | USB (or CSI if RPi Cam V2) | 640×480, tilted +15° |
+| CAM-01 | RPi | CSI: Raspberry Pi Camera Module 3 (imx708), the camera the team has | 640×480, tilted +15°; read through `picamera2` (`CAMERA_SOURCE=picam`, the default on the Pi), because on a Pi 5 `cv2.VideoCapture(0)` opens the raw CSI node and reads no frames |
 
 ### 1.3 MQTT (Mosquitto on HOST:1883)
 
@@ -251,9 +251,11 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] H7 KY-001 temperature `NO-SLACK` (rubric #1, #4) — issue #8
   - deps: S3 · files: `/boot/firmware/config.txt` (`dtoverlay=w1-gpio-pi5,gpiopin=4`, then reboot), `gateway/sensors.py`
   - check: `ls /sys/bus/w1/devices/28-*` exists; reading within ±1 °C of a reference thermometer; 3 s poll thread does not change camera FPS by >1
-- [ ] H8 Camera — issue #9
-  - deps: S3 · files: `gateway/vision.py`
-  - check: OpenCV grabs 640×480 frames at ≥25 fps raw for 10 s (no inference)
+- [x] H8 Camera — issue #9 (done 2026-11-30)
+  - deps: S3 · files: `gateway/vision.py` (the `picam` source, added in C1 #44)
+  - check: the camera gives 640×480 frames at ≥25 fps raw for 10 s (no inference). The plan said OpenCV; for the CSI camera that means `picamera2`, see CAM-01 in §1.2
+  - evidence: `rpicam-hello --list-cameras` → `0 : imx708 [4608x2592 10-bit RGGB]`. `picamera2` video configuration 640×480 `RGB888`, `FrameRate` 30, `capture_array()` in a loop for 10 s → `640x480x3, 30.0 fps over 10 s, mean pixel 158` (a lit image, not black) PASS. `cv2.VideoCapture(0)` on the same camera → `no frames read`. `vcgencmd get_throttled` → `0x0`
+  - open: the +15° tilt on the 28 cm stand comes with H9
 - [ ] H9 Desk structure `NEEDS-PURCHASE`(A3 foam) `[HUMAN]` — issue #10
   - deps: none · files: none
   - do: base, 28 cm stand with camera +15° and HC-SR04 on top, phone dock over KY-003, chair cable route
