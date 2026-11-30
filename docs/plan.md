@@ -402,6 +402,9 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 - [ ] D1 Real-time row — issue #23
   - deps: M7 · files: `server/web/index.html`, `app.js`
   - check (browser-driven, screenshot): live frame refreshes; cards POD_ONLINE/DESK_ONLINE, EAR/PERCLOS, slouch + `dist_delta_cm`, chair lean (`chair_lean_deg`) + fidget, temp, light, fan, dock update ≤2 s after a physical change
+  - design: `server/web/` stays build-free (plan §1.7): `index.html` keeps one section per row (`#realtime` D1, `#controls` + `#coach` D3, `#history` D2) and loads `app.js` as an ES module; D1 is `js/live.js` (/ws/live with reconnect: 0.5 s doubling to 10 s, a 3 s silent link is dropped and retried), `js/realtime.js` (pure `viewModel()` + DOM row; every field may be null: no face → "no face", DS18B20 null → "sensor missing", readings > 15 s old greyed with their age, offline → row and header greyed) and `js/mock.js` (`?mock=1`: messages in the exact #67 shape over 10 scenarios; `&drop=N` takes the mock backend down 5 s every N s). The live frame is `/api/latest-frame.jpg?t=…`, preloaded off-screen every 1.5 s; `frame.age_s` > 5 s shows STALE
+  - partial (mock + Compose stack with the fake publisher on the unmerged M7/M6 build, 2026-11-30): `node --test` 10 passed (#67 sample message renders, mock keys equal the #67 contract, all-null message, stale greying, reconnect/backoff/stall with fake timers); headless Chrome via `server/web/tests/browser_check.js` sampled every card once a second: mock 62 s (`?mock=1&drop=20`): every card and badge changed (eyes 30 distinct values, chair 46, temp 19, fan 5, dock 3, POD and DESK online/offline, LOW_LIGHT, no face), two mock outages → OFFLINE with backoff, then LIVE; real backend 88 s (`http://localhost:8000/`, fake publisher phases normal → HEAT → AWAY → phone lifted, a stand-in uploader posting a JPEG to `/api/upload-frame` every 1.5 s): 146 messages and 49 frames rendered, each phase visible 1–3 s after its publisher started (incl. ~2 s container start), `docker compose stop backend` → OFFLINE at the next sample, back LIVE 6 s after `start`. Screenshots in `docs/evidence/d1/`
+  - pending: the check's "≤2 s after a physical change" on the real ESP32 + Pi (M2 #17, M3 #18), and M7 #67 merged
 - [ ] D2 Historical row — issue #24
   - deps: M7 · files: `app.js`, `tools/seed_influx.py`
   - do: seed 7 days synthetic data under `session_id=seed`
@@ -446,10 +449,11 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase V — video (days 6–7)
 
-- [ ] V1 Shot list — issue #34
+- [x] V1 Shot list — issue #34 (done 2026-11-30)
   - deps: D3, E1–E4 · files: `video/shotlist.md`
   - do: md §เกณฑ์ 15 timeline, edited for X1–X3 (slouch shot = hunch toward the desk → distance drop + head tilt, no wearable; Hall dock + magnet; relay on ESP32)
   - check: table maps every rubric criterion 1–15 to ≥1 shot; demo-mode labels present (PERCLOS 10 s, slouch 5 s)
+  - evidence: `video/shotlist.md` has 20 rows that total 290 s, and every rubric criterion from 1 to 15 is in at least one row. The on-screen labels for the PERCLOS window (10 s), the fan hold (10 s) and the slouch hold (5 s) match the constants in `gateway/vision.py`, `server/backend/app/fusion.py` and `server/backend/app/slouch.py`. Thai narration, one line per row, is in `video/narration_th.md`. D3 and E1–E4 were not done when V1 was written, so every row that needs them has a fallback shot.
 - [ ] V2 Record + edit `[HUMAN]` — issue #35
   - deps: V1
   - check: `ffprobe` duration ≤ 300 s; uploaded to myCourseVille before 2026-12-02 09:00
