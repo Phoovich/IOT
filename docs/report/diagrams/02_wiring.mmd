@@ -31,7 +31,7 @@ flowchart LR
     RU["USB"]
   end
   US["HC-SR04<br/>VCC, Trig, Echo"]
-  DIV["Echo divider<br/>1 kΩ series, 1.8 kΩ to GND<br/>= 3.21 V"]
+  DIV["Echo divider<br/>1 kΩ series, 1 kΩ + 220 Ω to GND<br/>= 2.75 V"]
   DS["KY-001 DS18B20<br/>DQ, 3.3V"]
   CAM["USB webcam"]
   R5 --> US
