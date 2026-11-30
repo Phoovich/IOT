@@ -84,7 +84,6 @@ code, .code { font-family: var(--font-mono); font-size: .86em; background: var(-
 .steps { list-style: none; padding: 0 !important; }
 .steps li { display: grid; grid-template-columns: auto 1fr; gap: 10px; align-items: start; }
 .steps .id { font: 600 12px var(--font-mono); padding: 2px 7px; border-radius: 6px; background: var(--panel-2); color: var(--fg); }
-.steps .todo { color: var(--muted); font-size: 13px; display: block; }
 .warn-box { border-left: 4px solid var(--warn); background: var(--panel-2); padding: 10px 14px; border-radius: 6px; font-size: 15px; }
 /* try-it panel */
 .try { display: grid; gap: 14px; }
@@ -429,7 +428,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   <div class="cards">
     <div class="card"><h3>What plugs into what</h3><ol><li>Phone charger into the wall.</li><li>Plug end of the USB extension cable into the charger.</li><li>Fan into the socket end of the extension cable.</li></ol></div>
     <div class="card"><h3>Buy</h3><ul><li>USB fan with no battery that runs as soon as it's plugged in</li><li>USB extension cable, A male to A female</li></ul><p style="margin-top:8px;color:var(--muted);font-size:14px">No fan yet? A USB lamp works the same way for testing.</p></div>
-    <div class="card"><h3>Build steps</h3><ul class="steps"><li><span class="id">H5</span><span>Relay switches the fan; 50 on/off toggles without the ESP32 restarting<span class="todo">to do</span></span></li><li><span class="id">M5</span><span>Backend fan rule + stand-up and unplug safety tests<span class="todo">to do</span></span></li></ul></div>
+    <div class="card"><h3>Build steps</h3><ul class="steps"><li><span class="id">H5</span><span>Relay switches the fan; 50 on/off toggles without the ESP32 restarting</span></li><li><span class="id">M5</span><span>Backend fan rule + stand-up and unplug safety tests</span></li></ul></div>
   </div>
 </section>
 
@@ -482,10 +481,10 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
       lede: 'A motion sensor in a small pod clipped to the back of your chair. It tells us how far the backrest leans and how much you fidget. It talks to the ESP32 over I2C, the only I2C sensor in the project.',
       pills: ['Rubric #1 sensor type', 'Rubric #2 I2C', 'Rubric #3 node sensor'],
       wiring: {
-        aria: 'ESP32 GPIO21 to SDA, GPIO47 to SCL, 5V to VCC, GND to GND on the MPU6050.',
-        board: board(ESP, ['GPIO21 · SDA', 'GPIO47 · SCL', '5V', 'GND']),
+        aria: 'ESP32 GPIO21 to SDA, GPIO47 to SCL, 3V3 to VCC, GND to GND on the MPU6050.',
+        board: board(ESP, ['GPIO21 · SDA', 'GPIO47 · SCL', '3V3', 'GND']),
         module: { name: 'MPU6050', sub: 'GY-521, address 0x68', color: '#5b3fa8', pins: ['VCC', 'GND', 'SCL', 'SDA'] },
-        wires: [{ from: 2, to: 0, c: 'pwr', lane: 300 }, { from: 3, to: 1, c: 'gnd', lane: 340 }, { from: 1, to: 2, c: 'sig2', lane: 430, name: 'SCL (clock)' }, { from: 0, to: 3, c: 'sig', lane: 470, name: 'SDA (data)' }],
+        wires: [{ from: 2, to: 0, c: 'v33', lane: 300 }, { from: 3, to: 1, c: 'gnd', lane: 340 }, { from: 1, to: 2, c: 'sig2', lane: 430, name: 'SCL (clock)' }, { from: 0, to: 3, c: 'sig', lane: 470, name: 'SDA (data)' }],
         note: 'up to 0.8 m of twisted cable · SDA and SCL each twisted with a GND wire'
       },
       facts: [
@@ -603,7 +602,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     html += '<div class="panel try" id="sim-' + s.sim + '"></div></div>';
     if (s.warn) html += '<div class="warn-box">' + s.warn + '</div>';
     html += '<div class="cards">' + s.facts.map(function (f) { return '<div class="card"><h3>' + f[0] + '</h3><p>' + f[1] + '</p></div>'; }).join('') +
-      '<div class="card"><h3>Build steps</h3><ul class="steps">' + s.steps.map(function (st) { return '<li><span class="id">' + st[0] + '</span><span>' + st[1] + '<span class="todo">to do</span></span></li>'; }).join('') + '</ul></div></div>';
+      '<div class="card"><h3>Build steps</h3><ul class="steps">' + s.steps.map(function (st) { return '<li><span class="id">' + st[0] + '</span><span>' + st[1] + '</span></li>'; }).join('') + '</ul></div></div>';
     html += '</section>';
     host.insertAdjacentHTML('beforeend', html);
   });
