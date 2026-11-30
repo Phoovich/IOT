@@ -699,7 +699,7 @@ def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
     monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
 
-    code = vision.cmd_phone(argparse.Namespace(source=source, show=False))
+    code = vision.cmd_phone(argparse.Namespace(source=source, show=False, web=None))
 
     out = capsys.readouterr().out.splitlines()
     assert code == 0 and out[-1].endswith(f"-> PASS (>= {PHONE_CHECK_MIN_HITS}/{PHONE_CHECK_FRAMES}; "
@@ -709,6 +709,53 @@ def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
     # 15 fps fake camera: about 12 s docked and 12 s lifted; YOLO ran only on the lifted frames.
     assert abs(phone.calls - 12 * 15) <= 2
     assert phone.closed
+
+
+class FakePreview:
+    """Stands in for webpreview.WebPreview: records what cmd_phone publishes."""
+
+    def __init__(self, port: int, commands: object) -> None:
+        self.statuses: list[dict] = []
+        self.closed = False
+
+    def urls(self) -> list[str]:
+        return ["http://fake:8080/"]
+
+    def publish(self, frame: np.ndarray, status: dict) -> None:
+        self.statuses.append(status)
+
+    def close(self, linger_s: float = 0.0) -> None:
+        self.closed = True
+
+
+def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    import webpreview
+
+    clock = [0.0]
+    previews: list[FakePreview] = []
+    monkeypatch.setattr(webpreview, "WebPreview", lambda port, keys: previews.append(FakePreview(port, keys))
+                        or previews[-1])
+    monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
+    monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
+    monkeypatch.setattr(vision, "_stdin_lines", lambda: ScriptedKeys(clock, [(12.0, ""), (24.0, "q")]))
+    phone = FakePhone(conf=0.9)
+    phone.label = "fake imgsz=320"
+    monkeypatch.setattr(vision, "PhoneDetector", lambda: phone)
+    monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
+    monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+    code = vision.cmd_phone(argparse.Namespace(source="picam", show=False, web=8080))
+
+    (preview,) = previews
+    assert code == 0 and preview.closed
+    gates = [s["gate"] for s in preview.statuses]
+    assert gates[0] == "docked" and gates[-1] == "lifted"
+    assert any(s["verdict"] == "INVALID" for s in preview.statuses[:20])  # too short yet early in the run
+    final = preview.statuses[-1]
+    assert final["ended"] and final["verdict"] == "PASS" and final["report"].endswith("| web preview on")
+    out = capsys.readouterr().out.splitlines()
+    assert "http://fake:8080/" in out[1] and out[-1] == final["report"]
 
 
 @pytest.mark.skipif(not (Path(vision.CONFIG.yolo_model_dir) / "model.ncnn.bin").is_file(),

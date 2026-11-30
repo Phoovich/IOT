@@ -32,6 +32,8 @@ its prompts and beeps, and --show adds a preview window on the laptop):
 C3 check (needs gateway/models/yolo11n_ncnn_model/; frames are never saved):
     python vision.py phone                 # Enter toggles docked/lifted (Hall stub until M3), q + Enter ends:
                                            # conf > 0.60 in >= 8 of 10 lifted frames, fps for both states
+    python vision.py phone --web           # same check, plus a LAN page on port 8080 with the live annotated
+                                           # camera and Dock/Lift/Finish buttons (webpreview.py)
 """
 
 from __future__ import annotations
@@ -1055,8 +1057,30 @@ def _phone_report(run: PhoneRun, source: str, size: tuple[int, int], model: str)
     )
 
 
+def _phone_status(pipe: VisionPipeline, state: VisionState, run: PhoneRun, gate_s: float,
+                  verdict: str, report: str, ended: bool = False) -> dict[str, Any]:
+    """What the --web page shows (webpreview.PAGE reads these keys)."""
+    return {
+        "gate": "docked" if pipe.phone_docked else "lifted",
+        "gate_s": gate_s,
+        "phone_conf": state.phone_conf,
+        "fps": state.fps,
+        "docked_s": run.docked.seconds,
+        "lifted_s": run.lifted.seconds,
+        "lifted_frames": len(run.lifted_conf),
+        "min_s": PHONE_CHECK_MIN_S,
+        "min_frames": PHONE_CHECK_FRAMES,
+        "confirm": CONFIG.phone_conf_confirm,
+        "ambiguous": CONFIG.phone_conf_ambiguous,
+        "verdict": verdict,
+        "report": report,
+        "ended": ended,
+    }
+
+
 def cmd_phone(args: argparse.Namespace) -> int:
-    """C3 check. Enter in the terminal toggles the gate, standing in for the Hall dock until M3."""
+    """C3 check. Enter in the terminal (or the --web page's button) toggles the gate, standing in for the Hall
+    dock until M3."""
     # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
     # the first lifted frame, so that frame is not a model load.
     detector = PhoneDetector()
@@ -1073,6 +1097,14 @@ def cmd_phone(args: argparse.Namespace) -> int:
         flush=True,
     )
     keys = _stdin_lines()
+    preview = None
+    if args.web is not None:
+        from webpreview import WebPreview
+
+        preview = WebPreview(args.web, keys)
+        print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
+    verdict, line = "INVALID", ""
+    state: VisionState | None = None
     gate_since = time.monotonic()
     next_status = gate_since + 1.0
     try:
@@ -1095,6 +1127,10 @@ def cmd_phone(args: argparse.Namespace) -> int:
                 gate = f"lifted phone_conf {state.phone_conf:.2f}" if state.yolo_active_int else "docked"
                 print(f"  {gate} {now - gate_since:.0f}s fps {state.fps:.1f}", flush=True)
                 next_status = now + 1.0
+                if preview is not None:
+                    verdict, line = _phone_report(run, args.source, size, detector.label)
+            if preview is not None:
+                preview.publish(annotated, _phone_status(pipe, state, run, now - gate_since, verdict, line))
             if args.show and not _show(annotated):
                 break
     except KeyboardInterrupt:
@@ -1104,6 +1140,11 @@ def cmd_phone(args: argparse.Namespace) -> int:
         cap.release()
         cv2.destroyAllWindows()
     verdict, line = _phone_report(run, args.source, size, detector.label)
+    if preview is not None:
+        line += " | web preview on"
+        if state is not None:
+            preview.publish(annotated, _phone_status(pipe, state, run, 0.0, verdict, line, ended=True))
+        preview.close(linger_s=2.0)  # long enough for an open page to poll the verdict
     print(line)
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
@@ -1133,6 +1174,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     ph = sub.add_parser("phone", help="C3 check: YOLO phone_conf while lifted, fps docked vs lifted")
     ph.add_argument("--source", default=CONFIG.camera_source, help="webcam index or video file")
     ph.add_argument("--show", action="store_true", help="open a preview window (not on a headless Pi)")
+    ph.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
+                    help="serve a LAN page with the live annotated camera, conf, fps and Dock/Lift/Finish buttons")
     args = p.parse_args(argv)
     commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone}
     return commands[args.cmd](args)
