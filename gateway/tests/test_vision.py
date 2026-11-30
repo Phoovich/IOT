@@ -299,6 +299,52 @@ def test_head_pitch_is_none_for_degenerate_or_nan_landmarks() -> None:
     assert head_pitch_deg(nan, W, H) is None
 
 
+# ---------------------------------------------------------------- C2 recalibrate (Calibrate, topic C3)
+
+
+class PosedFaceMesh:
+    """Stands in for FaceMesh: every frame shows the head model at `pitch`."""
+
+    def __init__(self) -> None:
+        self.pitch = 0.0
+
+    def detect(self, frame: np.ndarray, ts_ms: int = 0) -> list[SimpleNamespace]:
+        return posed_landmarks(self.pitch)
+
+    def close(self) -> None:
+        pass
+
+
+def test_recalibrate_replaces_a_baseline_taken_while_reading_down() -> None:
+    mesh = PosedFaceMesh()
+    pipe = vision.VisionPipeline(face_mesh=mesh, demo=False)
+    frame = np.zeros((H, W, 3), np.uint8)
+    mesh.pitch = 20.0  # the first face after boot is reading down
+    for k in range(80):  # 8 s at 10 fps
+        pipe.process(frame, k * 100)
+    assert pipe.calibration is not None
+    assert pipe.calibration.pitch_neutral == pytest.approx(20.0, abs=1.0)
+
+    pipe.recalibrate()  # the user sits upright and presses Calibrate
+    assert pipe.calibration is None
+    mesh.pitch = 0.0
+    states = [pipe.process(frame, 8000 + k * 100)[0] for k in range(60)]
+    assert pipe.calibration is not None
+    assert pipe.calibration.pitch_neutral == pytest.approx(0.0, abs=1.0)
+    assert all(s.drowsy_int == 0 and s.perclos == 0.0 for s in states)
+
+
+def test_the_calibrate_topic_is_the_same_in_the_plan_gateway_and_backend() -> None:
+    import topics
+
+    repo = Path(__file__).resolve().parents[2]
+    backend = (repo / "server" / "backend" / "app" / "topics.py").read_text("utf-8")
+    plan = (repo / "docs" / "plan.md").read_text("utf-8")
+    assert topics.CALIBRATE == "desk/vision/calibrate"
+    assert f'CALIBRATE = "{topics.CALIBRATE}"' in backend
+    assert f"| C3 | `{topics.CALIBRATE}` | backend | RPi |" in plan
+
+
 def clip_readings(action_s: float, reading: tuple[float, float]) -> list:
     """Readings shaped like a `record` clip at 15 fps: CLIP_STRAIGHT_S looking straight, then the action."""
     n = round(CLIP_STRAIGHT_S * 15)
@@ -336,14 +382,38 @@ def frame_count(path: Path) -> int:
     return n
 
 
-def test_record_aborted_with_q_keeps_the_previous_take(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+def fake_recording(monkeypatch: pytest.MonkeyPatch) -> None:
+    """`record` against FakeCamera and a fake clock, with no beeps."""
     clock = [0.0]
     monkeypatch.setattr(vision, "open_source", lambda source: FakeCamera(clock))
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
     monkeypatch.setattr(vision, "_beep", lambda: None)
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
+
+
+def record_args(clip: Path, show: bool) -> argparse.Namespace:
+    return argparse.Namespace(action="reading", out=str(clip), fps=15.0, prep=1.0, source="0", show=show)
+
+
+def test_record_without_show_never_opens_a_window(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                                                   capsys: pytest.CaptureFixture[str]) -> None:
+    fake_recording(monkeypatch)
+
+    def no_window(frame, text=""):
+        raise AssertionError("record opened a preview window without --show (fails on a headless Pi)")
+
+    monkeypatch.setattr(vision, "_show", no_window)
     clip = tmp_path / "reading.mp4"
-    args = argparse.Namespace(action="reading", out=str(clip), fps=15.0, prep=1.0, source="0")
+    assert vision.cmd_record(record_args(clip, show=False)) == 0
+    assert abs(frame_count(clip) - (CLIP_STRAIGHT_S + CLIP_ACTION_S) * 15) <= 1
+    out = capsys.readouterr().out
+    assert "LOOK STRAIGHT" in out and "beep: READ" in out  # the prompts reach the terminal instead
+
+
+def test_record_aborted_with_q_keeps_the_previous_take(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    fake_recording(monkeypatch)
+    clip = tmp_path / "reading.mp4"
+    args = record_args(clip, show=True)
 
     monkeypatch.setattr(vision, "_show", lambda frame, text="": True)
     assert vision.cmd_record(args) == 0

@@ -9,5 +9,6 @@ GW_STATUS = "desk/gw/status"
 AI_VERIFY = "desk/ai/verify"
 FAN_CMD = "desk/fan/cmd"
 LIGHT_GATE = "desk/vision/light_gate"
+CALIBRATE = "desk/vision/calibrate"
 
 SUBSCRIBE = [POSTURE_LIGHT, DOCK, NODE_STATUS, DESK_ENV, VISION_STATE, GW_STATUS]

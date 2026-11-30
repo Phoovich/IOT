@@ -7,7 +7,9 @@ of both eyes. MediaPipe >= 1.0 has no legacy `solutions.face_mesh`, so the landm
 C2: solvePnP on 6 landmarks gives head_pitch_deg (raw camera-relative pitch, positive = chin down; the
 backend subtracts its own pitch_neutral, plan §1.4b). DrowsinessTracker calibrates on the first 5 s of
 face frames (EAR_open, pitch_neutral), decides eyes closed per frame with a pitch-dependent EAR threshold,
-and sets drowsy_int from PERCLOS > 0.30 over 15 s (demo 10 s) or HEAD_DROP_DROWSY.
+and sets drowsy_int from PERCLOS > 0.30 over 15 s (demo 10 s) or HEAD_DROP_DROWSY. The pipeline calibrates
+after start and again after every VisionPipeline.recalibrate(), which M3 calls on topic C3
+`desk/vision/calibrate` (the backend sends it on Calibrate, plan §1.3).
 
 C1 check (run from gateway/; the plan's fps check counts only when run on the Pi):
     python vision.py fps --seconds 60      # YOLO off: mean fps >= 12
@@ -15,7 +17,8 @@ C1 check (run from gateway/; the plan's fps check counts only when run on the Pi
 The camera is CONFIG.camera_source: "picam" (Pi CSI camera) on the Pi, webcam 0 elsewhere.
 Add --source <file.mp4> to use a recorded clip, --source 0 for a webcam, --show to open a preview window.
 
-C2 check (clips go to eval/data/c2/, which is gitignored: face video is never committed):
+C2 check (clips go to eval/data/c2/, which is gitignored: face video is never committed; `record` prints
+its prompts and beeps, and --show adds a preview window on the laptop):
     python vision.py record closed         # 7 s look straight, then 25 s eyes closed
     python vision.py record reading        # 7 s look straight, then 25 s reading down, eyes open
     python vision.py record straight       # 7 s look straight, then 25 s more looking straight
@@ -355,6 +358,15 @@ class VisionPipeline:
         """None until the first CALIBRATE_S of face frames have been seen."""
         return self._drowsiness.calibration
 
+    def recalibrate(self) -> None:
+        """Drop EAR_open and pitch_neutral and calibrate again on the next 5 s of face frames.
+
+        Called at every Calibrate (topic C3 `desk/vision/calibrate`, plan §1.3), so the baseline comes from
+        the user sitting upright, not from whichever face the camera saw first after boot or from the
+        previous user. Until the new calibration completes, perclos and drowsy_int are 0.
+        """
+        self._drowsiness = DrowsinessTracker(self._drowsiness.window_s, self._drowsiness.ratios)
+
     def process(self, frame: np.ndarray, ts_ms: int, now: float | None = None) -> tuple[VisionState, np.ndarray]:
         """Return the state and an annotated frame for /api/upload-frame.
 
@@ -598,8 +610,9 @@ def cmd_record(args: argparse.Namespace) -> int:
     part = out.with_name(f"{out.stem}.part{out.suffix}")  # renamed to `out` only when the take completes
     total = CLIP_STRAIGHT_S + CLIP_ACTION_S
     action = CLIP_ACTIONS[args.action]
+    abort = "press q in the window" if args.show else "press Ctrl+C"
     print(f"{out}: {CLIP_STRAIGHT_S:.0f} s look straight with eyes open; at the beep, {action} "
-          f"for {CLIP_ACTION_S:.0f} s; a 2nd beep ends the clip. Press q to abort.")
+          f"for {CLIP_ACTION_S:.0f} s; a 2nd beep ends the clip. To abort, {abort}.", flush=True)
     cap = open_source(args.source)
     writer: cv2.VideoWriter | None = None
     written = 0
@@ -623,6 +636,7 @@ def cmd_record(args: argparse.Namespace) -> int:
                     if not writer.isOpened():
                         raise SystemExit(f"cannot write {part}")
                     t0 = now
+                    print(f"recording: LOOK STRAIGHT, eyes open ({CLIP_STRAIGHT_S:.0f} s)", flush=True)
                 t = now - t0
                 if t >= total:
                     completed = True
@@ -636,8 +650,9 @@ def cmd_record(args: argparse.Namespace) -> int:
                     if not beeped:
                         _beep()
                         beeped = True
+                        print(f"beep: {action} ({CLIP_ACTION_S:.0f} s)", flush=True)
                     label = f"{action} {total - t:.0f}"
-            if not _show(frame.copy(), label):
+            if args.show and not _show(frame.copy(), label):
                 print(f"aborted with q: {out} was not changed, record it again", file=sys.stderr)
                 return 1
     finally:
@@ -816,6 +831,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     r.add_argument("--fps", type=float, default=15.0, help="clip frame rate (the Pi runs ~12-16 fps)")
     r.add_argument("--prep", type=float, default=3.0)
     r.add_argument("--source", default=CONFIG.camera_source, help="webcam index")
+    r.add_argument("--show", action="store_true", help="preview window with the prompts (not on a headless Pi)")
     d = sub.add_parser("drowsy", help="C2 check: drowsy_int on the closed / reading / straight clips")
     for name in C2_EXPECT:
         d.add_argument(f"--{name}", default=str(CLIP_DIR / f"{name}.mp4"), help=f"{name} clip")
