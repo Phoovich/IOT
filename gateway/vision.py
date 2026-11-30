@@ -42,6 +42,7 @@ C3 check (needs gateway/models/yolo11n_ncnn_model/; frames are never saved):
 
 C4 check (crops go to eval/data/c4/, which is gitignored; they come from frames that show the user):
     python vision.py crops                 # hold the phone next to your face: 20 crops, 0 with a face
+    python vision.py crops --web           # same check, plus a LAN page on port 8080 (webpreview.py)
 """
 
 from __future__ import annotations
@@ -1231,18 +1232,24 @@ def _phone_status(pipe: VisionPipeline, state: VisionState, run: PhoneRun, gate_
     }
 
 
+def _start_web(port: int | None, commands: queue.Queue[str], page: str) -> Any:
+    """The --web page (webpreview.WebPreview), or None without --web. Call it before any model loads or the camera
+    opens, so a busy port never leaves them held."""
+    if port is None:
+        return None
+    from webpreview import WebPreview
+
+    try:
+        return WebPreview(port, commands, page)
+    except OSError as e:
+        raise SystemExit(f"--web: cannot serve on port {port}: {e.strerror} (is another check running?)")
+
+
 def cmd_phone(args: argparse.Namespace) -> int:
     """C3 check. Enter in the terminal (or the --web page's button) toggles the gate, standing in for the Hall
     dock until M3."""
     keys = _stdin_lines()
-    preview = None
-    if args.web is not None:
-        from webpreview import WebPreview
-
-        try:  # before the camera opens, so a busy port never leaves it held
-            preview = WebPreview(args.web, keys)
-        except OSError as e:
-            raise SystemExit(f"--web: cannot serve on port {args.web}: {e.strerror} (is another check running?)")
+    preview = _start_web(args.web, keys, "phone")
     # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
     # the first lifted frame, so that frame is not a model load.
     detector = PhoneDetector()
@@ -1342,6 +1349,8 @@ def cmd_crops(args: argparse.Namespace) -> int:
     faces at FACE_CHECK_MIN_CONF with its own FaceDetector. As a control, the same crop without redaction goes
     through the check detector in memory; it is never written.
     """
+    commands: queue.Queue[str] = queue.Queue()  # only the --web Stop button writes here; crops reads no stdin
+    preview = _start_web(args.web, commands, "crops")
     detector = PhoneDetector()
     pipe = VisionPipeline(phone=detector, face_detector=FaceDetector())  # models load before the camera opens
     check = FaceDetector(min_conf=FACE_CHECK_MIN_CONF)
@@ -1360,13 +1369,31 @@ def cmd_crops(args: argparse.Namespace) -> int:
     print(f"C4 crop check: after {args.prep:g} s, hold the phone next to your face, close to the camera, and move "
           f"it a little; {CROP_CHECK_N} crops go to {out_dir}. Press Ctrl+C (or q in --show) to stop early.",
           flush=True)
+    if preview is not None:
+        print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
     start = time.monotonic()
     last_try = -math.inf
+    annotated = None
+
+    def status(state: VisionState | None, now: float, verdict: str = "", report: str = "") -> dict[str, Any]:
+        """What the --web page shows (webpreview.CROPS_PAGE reads these keys)."""
+        return {
+            "saved": len(saved), "target": CROP_CHECK_N, "control": control_faces,
+            "min_control": CROP_CHECK_MIN_CONTROL, "refused": refused,
+            "phone_conf": state.phone_conf if state is not None else 0.0, "band": CONFIG.phone_conf_ambiguous,
+            "face": state is not None and state.face_found, "elapsed": now - start, "prep": args.prep,
+            "timeout": args.timeout, "verdict": verdict, "report": report, "ended": bool(verdict),
+        }
+
     try:
         try:
             for frame, ts_ms in frames(cap, live):
                 state, annotated = pipe.process(frame, ts_ms)
                 now = time.monotonic()
+                if preview is not None:
+                    if any(commands.get_nowait() == "q" for _ in range(commands.qsize())):
+                        break
+                    preview.publish(annotated, status(state, now))
                 if (now - start >= args.prep and state.phone_box is not None
                         and state.phone_conf >= CONFIG.phone_conf_ambiguous and now - last_try >= CROP_SPACING_S
                         and crop_region(frame, state.phone_box)[0].size):  # a box with no area is no crop
@@ -1394,8 +1421,14 @@ def cmd_crops(args: argparse.Namespace) -> int:
         cap.release()
         cv2.destroyAllWindows()
     verdict, line = crop_verdict(len(saved), control_faces, faces_after, refused)
-    print(f"C4 crops: host={platform.node()} model={detector.label} redact_min_conf={FACE_REDACT_MIN_CONF:g} "
-          f"check_min_conf={FACE_CHECK_MIN_CONF:g} | {line}")
+    line = (f"C4 crops: host={platform.node()} model={detector.label} redact_min_conf={FACE_REDACT_MIN_CONF:g} "
+            f"check_min_conf={FACE_CHECK_MIN_CONF:g} | {line}")
+    if preview is not None:
+        line += " | web preview on"
+        if annotated is not None:
+            preview.publish(annotated, status(None, time.monotonic(), verdict, line))
+        preview.close(linger_s=2.0)  # long enough for an open page to poll the verdict
+    print(line)
     return {"PASS": 0, "FAIL": 2}.get(verdict, 1)
 
 
@@ -1432,6 +1465,8 @@ def main(argv: Sequence[str] | None = None) -> int:
     cr.add_argument("--out", default=str(CROP_DIR), help="folder for the crops (default eval/data/c4/, gitignored)")
     cr.add_argument("--prep", type=float, default=3.0, help="seconds before the first crop")
     cr.add_argument("--timeout", type=float, default=120.0, help="give up after this many seconds")
+    cr.add_argument("--web", type=int, metavar="PORT", nargs="?", const=8080,
+                    help="serve a LAN page with the live annotated camera, crop counts and a Stop button")
     args = p.parse_args(argv)
     commands = {"fps": cmd_fps, "ear": cmd_ear, "record": cmd_record, "drowsy": cmd_drowsy, "phone": cmd_phone,
                 "crops": cmd_crops}

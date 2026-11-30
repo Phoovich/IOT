@@ -1,5 +1,6 @@
 import argparse
 import math
+import queue
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -712,9 +713,11 @@ def test_cmd_phone_enter_toggles_the_gate_and_q_or_ctrl_c_prints_the_verdict(
 
 
 class FakePreview:
-    """Stands in for webpreview.WebPreview: records what cmd_phone publishes."""
+    """Stands in for webpreview.WebPreview: records what a check publishes. stop_after=n presses the page's
+    Stop button (puts "q" on the command queue) after n published frames."""
 
-    def __init__(self, port: int, commands: object) -> None:
+    def __init__(self, port: int, commands: queue.Queue, page: str, stop_after: int | None = None) -> None:
+        self.commands, self.page, self.stop_after = commands, page, stop_after
         self.statuses: list[dict] = []
         self.closed = False
 
@@ -723,6 +726,8 @@ class FakePreview:
 
     def publish(self, frame: np.ndarray, status: dict) -> None:
         self.statuses.append(status)
+        if len(self.statuses) == self.stop_after:
+            self.commands.put("q")
 
     def close(self, linger_s: float = 0.0) -> None:
         self.closed = True
@@ -734,7 +739,7 @@ def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
 
     clock = [0.0]
     previews: list[FakePreview] = []
-    monkeypatch.setattr(webpreview, "WebPreview", lambda port, keys: previews.append(FakePreview(port, keys))
+    monkeypatch.setattr(webpreview, "WebPreview", lambda port, keys, page: previews.append(FakePreview(port, keys, page))
                         or previews[-1])
     monkeypatch.setattr(vision, "open_source", lambda source: FakeWebcam(clock))
     monkeypatch.setattr(vision, "time", SimpleNamespace(monotonic=lambda: clock[0]))
@@ -748,7 +753,7 @@ def test_cmd_phone_web_publishes_live_status_and_the_final_verdict(
     code = vision.cmd_phone(argparse.Namespace(source="picam", show=False, web=8080))
 
     (preview,) = previews
-    assert code == 0 and preview.closed
+    assert code == 0 and preview.closed and preview.page == "phone"
     gates = [s["gate"] for s in preview.statuses]
     assert gates[0] == "docked" and gates[-1] == "lifted"
     assert any(s["verdict"] == "INVALID" for s in preview.statuses[:20])  # too short yet early in the run
@@ -964,6 +969,7 @@ def test_crop_verdict(saved: int, control: int, after: list, verdict: str) -> No
 @pytest.mark.parametrize("source", ["0", "picam"])
 def test_cmd_crops_saves_20_crops_and_reads_them_back(
         monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path, source: str) -> None:
+    web = None
     clock = [0.0]
     phone = FakePhone(conf=0.45)
     phone.label = "fake imgsz=320"
@@ -976,7 +982,7 @@ def test_cmd_crops_saves_20_crops_and_reads_them_back(
     monkeypatch.setattr(vision, "FaceMesh", lambda video=True: VideoModeMesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
 
-    args = argparse.Namespace(source=source, show=False, out=str(tmp_path), prep=1.0, timeout=60.0)
+    args = argparse.Namespace(source=source, show=False, out=str(tmp_path), prep=1.0, timeout=60.0, web=web)
     code = vision.cmd_crops(args)
 
     assert sorted(p.name for p in tmp_path.iterdir()) == [f"crop_{k:02d}.jpg" for k in range(20)]
@@ -1012,7 +1018,7 @@ class TextureFaces:
 
 
 def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt_at: float | None = None,
-                  timeout: float = 60.0) -> tuple[int, str]:
+                  timeout: float = 60.0, web: int | None = None) -> tuple[int, str]:
     clock = [0.0]
     phone = FakePhone(conf=0.45)
     phone.label = "fake imgsz=320"
@@ -1026,10 +1032,33 @@ def run_cmd_crops(monkeypatch, capsys, tmp_path, redact: TextureFaces, interrupt
                         else redact)
     monkeypatch.setattr(vision, "FaceMesh", lambda video=True: FakeFaceMesh())
     monkeypatch.setattr(vision.cv2, "destroyAllWindows", lambda: None)
-    args = argparse.Namespace(source="0", show=False, out=str(tmp_path), prep=1.0, timeout=timeout)
+    args = argparse.Namespace(source="0", show=False, out=str(tmp_path), prep=1.0, timeout=timeout, web=web)
     code = vision.cmd_crops(args)
     assert redact.closed and check.closed
     return code, capsys.readouterr().out.splitlines()[-1]
+
+
+def test_cmd_crops_web_shows_the_counts_and_its_stop_button_ends_the_run(
+        monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str], tmp_path: Path) -> None:
+    import webpreview
+
+    previews: list[FakePreview] = []
+    monkeypatch.setattr(webpreview, "WebPreview",
+                        lambda port, commands, page: previews.append(FakePreview(port, commands, page, stop_after=45))
+                        or previews[-1])
+
+    code, last = run_cmd_crops(monkeypatch, capsys, tmp_path, TextureFaces(), web=8080)
+
+    (preview,) = previews
+    assert preview.page == "crops" and preview.closed
+    live, final = preview.statuses[:-1], preview.statuses[-1]
+    assert len(live) == 45  # 3 s at 15 fps, then Stop ends the run before the next frame
+    assert live[0]["saved"] == 0 and live[0]["elapsed"] < live[0]["prep"]
+    assert not any(s["ended"] for s in live)
+    # One crop every 0.5 s once the 1 s prep is over: about 4 in 3 s, far from 20, so the run is invalid.
+    assert 3 <= final["saved"] <= 5 and final["ended"] and final["verdict"] == "INVALID"
+    assert last == final["report"] and last.endswith("| web preview on")
+    assert code == 1
 
 
 def test_cmd_crops_passes_when_every_face_is_filled(monkeypatch, capsys, tmp_path: Path) -> None:
