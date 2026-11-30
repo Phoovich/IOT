@@ -1081,6 +1081,15 @@ def _phone_status(pipe: VisionPipeline, state: VisionState, run: PhoneRun, gate_
 def cmd_phone(args: argparse.Namespace) -> int:
     """C3 check. Enter in the terminal (or the --web page's button) toggles the gate, standing in for the Hall
     dock until M3."""
+    keys = _stdin_lines()
+    preview = None
+    if args.web is not None:
+        from webpreview import WebPreview
+
+        try:  # before the camera opens, so a busy port never leaves it held
+            preview = WebPreview(args.web, keys)
+        except OSError as e:
+            raise SystemExit(f"--web: cannot serve on port {args.web}: {e.strerror} (is another check running?)")
     # Loaded before the camera opens, so a missing model never leaves the camera held, and now rather than on
     # the first lifted frame, so that frame is not a model load.
     detector = PhoneDetector()
@@ -1096,12 +1105,7 @@ def cmd_phone(args: argparse.Namespace) -> int:
         f"Type q and Enter to finish.",
         flush=True,
     )
-    keys = _stdin_lines()
-    preview = None
-    if args.web is not None:
-        from webpreview import WebPreview
-
-        preview = WebPreview(args.web, keys)
+    if preview is not None:
         print("web preview (open on a device on this network): " + "  ".join(preview.urls()), flush=True)
     verdict, line = "INVALID", ""
     state: VisionState | None = None

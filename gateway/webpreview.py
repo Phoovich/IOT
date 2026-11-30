@@ -224,6 +224,7 @@ const $ = (id) => document.getElementById(id);
 // True once the run this page shows has ended or the server went away. The page keeps polling, and reloads
 // (which also restarts the stream) as soon as a new run answers, so a tab left open never goes stale.
 let stale = false;
+let lastVerdict = "";
 async function post(path) { try { await fetch(path, { method: "POST" }); } catch (e) {} }
 $("toggle").onclick = () => post("/toggle");
 $("stop").onclick = () => post("/stop");
@@ -254,6 +255,7 @@ async function poll() {
     $("toggle").disabled = $("stop").disabled = s.ended;
     if (s.ended) {
       stale = true;
+      lastVerdict = s.verdict;
       $("gate").textContent = "Run ended: " + s.verdict;
       $("gate_s").textContent = "this page reloads when the next run starts";
       setTimeout(poll, 2000);
@@ -261,7 +263,7 @@ async function poll() {
     }
   } catch (e) {
     stale = true;
-    $("gate").textContent = "No check running";
+    $("gate").textContent = lastVerdict ? "Run ended: " + lastVerdict : "No check running";
     $("gate_s").textContent = "this page reloads when the next run starts";
     $("toggle").disabled = $("stop").disabled = true;
     setTimeout(poll, 2000);
