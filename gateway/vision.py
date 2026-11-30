@@ -332,7 +332,7 @@ def annotate(frame: np.ndarray, landmarks: Sequence[Landmark] | None, state: Vis
     """Eye points + EAR/pitch/PERCLOS/fps labels, for /api/upload-frame (M7) and the --show preview."""
     out = frame.copy()
     h, w = out.shape[:2]
-    if landmarks is not None:
+    if landmarks is not None and state.face_found:
         for i in RIGHT_EYE + LEFT_EYE:
             cv2.circle(out, (int(landmarks[i].x * w), int(landmarks[i].y * h)), 2, (0, 255, 0), -1)
         label = f"EAR {state.ear:.3f}  pitch {state.head_pitch_deg:+.0f}  FPS {state.fps:.1f}"
@@ -376,18 +376,20 @@ class VisionPipeline:
         h, w = frame.shape[:2]
         landmarks = self._face_mesh.detect(frame, ts_ms)
         fps = self._fps.tick(time.monotonic() if now is None else now)
-        ear = ear_from_landmarks(landmarks, w, h) if landmarks is not None else 0.0
+        # A face whose pose solvePnP cannot solve counts as no face, here and in everything that reads face_found.
         pitch = head_pitch_deg(landmarks, w, h) if landmarks is not None else None
-        drowsy = self._drowsiness.update(ts_ms / 1000, (ear, pitch) if pitch is not None else None)
+        reading = (ear_from_landmarks(landmarks, w, h), pitch) if landmarks is not None and pitch is not None else None
+        drowsy = self._drowsiness.update(ts_ms / 1000, reading)
+        ear, pitch_out = reading if reading is not None else (0.0, 0.0)
         state = VisionState(
             ear=ear,
-            head_pitch_deg=pitch if pitch is not None else 0.0,
+            head_pitch_deg=pitch_out,
             perclos=drowsy.perclos,
             drowsy_int=drowsy.drowsy_int,
             phone_conf=0.0,  # C3
             yolo_active_int=0,  # C3
             fps=fps,
-            face_found=landmarks is not None,
+            face_found=reading is not None,
             head_drop=drowsy.head_drop,
         )
         return state, annotate(frame, landmarks, state)

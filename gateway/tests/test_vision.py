@@ -334,6 +334,18 @@ def test_recalibrate_replaces_a_baseline_taken_while_reading_down() -> None:
     assert all(s.drowsy_int == 0 and s.perclos == 0.0 for s in states)
 
 
+def test_face_without_a_head_pose_is_reported_as_no_face() -> None:
+    # read_clip and the published state key on face_found, so it must match what the tracker saw.
+    class NanPoseMesh(PosedFaceMesh):
+        def detect(self, frame: np.ndarray, ts_ms: int = 0) -> list[SimpleNamespace]:
+            landmarks = posed_landmarks(0.0)
+            landmarks[1] = SimpleNamespace(x=float("nan"), y=0.5)  # solvePnP gives no pitch
+            return landmarks
+
+    state, _ = vision.VisionPipeline(face_mesh=NanPoseMesh()).process(np.zeros((H, W, 3), np.uint8), 0)
+    assert (state.face_found, state.ear, state.head_pitch_deg) == (False, 0.0, 0.0)
+
+
 def test_the_calibrate_topic_is_the_same_in_the_plan_gateway_and_backend() -> None:
     import topics
 
