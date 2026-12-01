@@ -1,9 +1,11 @@
 """HC-SR04 (H6) and KY-001 DS18B20 (H7) readers.
 
 H6 checks, run on the Pi from gateway/: `python sensors.py distance 15 30 60 80`, `python sensors.py empty`.
+H7 check: `python sensors.py temp` prints a reading every 3 s to compare with a reference thermometer.
 """
 
 import argparse
+import itertools
 import platform
 import statistics
 import sys
@@ -12,6 +14,7 @@ import time
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 from glob import glob
+from pathlib import Path
 
 from config import CONFIG
 
@@ -19,6 +22,7 @@ TRIGGER_PULSE_S = 10e-6  # HC-SR04 datasheet: trigger high for at least 10 us
 MEDIAN_READS = 5
 DISTANCE_TOLERANCE_CM = 3.0
 EMPTY_MAX_CALL_S = 0.035
+W1_GLOB = "/sys/bus/w1/devices/28-*/temperature"
 
 
 @dataclass
@@ -98,12 +102,22 @@ def majority_median(reads: Sequence[float | None]) -> float | None:
 class TemperatureReader:
     """Reads /sys/bus/w1/devices/28-*/temperature (millidegrees C) via kernel w1-gpio (H7)."""
 
-    def __init__(self) -> None:
-        paths = glob("/sys/bus/w1/devices/28-*/temperature")
-        self._path = paths[0] if paths else None
+    # The DS18B20 reports 85 °C after a power-on reset, before its first conversion; no desk is 85 °C.
+    POWER_ON_RESET_MILLI_C = 85000
+
+    def __init__(self, pattern: str = W1_GLOB) -> None:
+        self._pattern = pattern
 
     def read_c(self) -> float | None:
-        raise NotImplementedError("H7")
+        """°C, or None when the sensor is missing or the read fails. Globs each call, so a late overlay is found."""
+        paths = glob(self._pattern)
+        if not paths:
+            return None
+        try:
+            milli = int(Path(paths[0]).read_text())  # the kernel raises OSError (EIO) on a CRC failure
+        except (OSError, ValueError):
+            return None
+        return None if milli == self.POWER_ON_RESET_MILLI_C else milli / 1000
 
 
 def classify(dist_cm: float | None, temp_c: float | None) -> DeskEnv:
@@ -160,6 +174,24 @@ def cmd_empty(args: argparse.Namespace) -> int:
     return 0 if verdict == "PASS" else 2
 
 
+def cmd_temp(args: argparse.Namespace) -> int:
+    reader = TemperatureReader()
+    print(f"H7 temp: host={platform.node()} one reading every {CONFIG.temp_period_s:g} s, Ctrl+C ends "
+          f"(compare with a reference thermometer, want within +-1 C)")
+    misses = 0
+    try:
+        for i in itertools.count(1):
+            c = reader.read_c()
+            misses += c is None
+            print(f"{time.strftime('%H:%M:%S')} temp_c={'none' if c is None else f'{c:.3f}'}", flush=True)
+            if i == args.reads:
+                break
+            time.sleep(CONFIG.temp_period_s)
+    except KeyboardInterrupt:
+        pass
+    return 2 if misses else 0
+
+
 def _positive_int(text: str) -> int:
     n = int(text)
     if n < 1:
@@ -168,15 +200,17 @@ def _positive_int(text: str) -> int:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    p = argparse.ArgumentParser(description="H6 checks for the HC-SR04 on the Pi.")
+    p = argparse.ArgumentParser(description="H6 (HC-SR04) and H7 (DS18B20) checks on the Pi.")
     sub = p.add_subparsers(dest="cmd", required=True)
     d = sub.add_parser("distance", help=f"median of {MEDIAN_READS} reads within +-{DISTANCE_TOLERANCE_CM:g} cm "
                                         "of each target")
     d.add_argument("targets", type=float, nargs="+", help="target distances in cm, e.g. 15 30 60 80")
     e = sub.add_parser("empty", help=f"no target: every read None, each call <= {EMPTY_MAX_CALL_S * 1000:g} ms")
     e.add_argument("--reads", type=_positive_int, default=1000)
+    t = sub.add_parser("temp", help="DS18B20 reading every 3 s, to compare with a reference thermometer")
+    t.add_argument("--reads", type=int, default=0, help="stop after N readings (default: until Ctrl+C)")
     args = p.parse_args(argv)
-    return {"distance": cmd_distance, "empty": cmd_empty}[args.cmd](args)
+    return {"distance": cmd_distance, "empty": cmd_empty, "temp": cmd_temp}[args.cmd](args)
 
 
 if __name__ == "__main__":
