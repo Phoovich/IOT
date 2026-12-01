@@ -52,7 +52,7 @@ def test_posture_light_line_protocol() -> None:
     ingest, w = _ingest()
     ingest.handle(topics.POSTURE_LIGHT, _msg(SAMPLES[topics.POSTURE_LIGHT]))
     assert w.lines == ["posture_light,session_id=sess_test "
-                       "chair_tilt_deg=4.2,ldr_raw=2150i,light_ok_int=1i,motion_rms=0.031 0"]
+                       "chair_tilt_deg=4.2,ldr_raw=3120i,light_ok_int=1i,motion_rms=0.031 0"]
 
 
 def test_dock_writes_change_and_is_merged_into_desk_env() -> None:

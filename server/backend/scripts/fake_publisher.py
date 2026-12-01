@@ -31,7 +31,7 @@ from app import topics  # noqa: E402
 
 # docs/plan.md §1.3 sample payloads, verbatim.
 SAMPLES: dict[str, dict[str, Any]] = {
-    topics.POSTURE_LIGHT: {"chair_tilt_deg": 4.2, "motion_rms": 0.031, "ldr_raw": 2150, "light_ok_int": 1},
+    topics.POSTURE_LIGHT: {"chair_tilt_deg": 4.2, "motion_rms": 0.031, "ldr_raw": 3120, "light_ok_int": 1},
     topics.DOCK: {"phone_docked_int": 0},
     topics.DESK_ENV: {"dist_cm": 54.2, "seated_int": 1, "too_close_int": 0, "temp_c": 31.1},
     topics.VISION_STATE: {
