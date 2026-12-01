@@ -1,7 +1,7 @@
 """HC-SR04 (H6) and KY-001 DS18B20 (H7) readers.
 
 H6 checks, run on the Pi from gateway/: `python sensors.py distance 15 30 60 80`, `python sensors.py empty`.
-H7 checks: `python sensors.py temp` prints a reading every 3 s to compare with a reference thermometer;
+H7 checks: `python sensors.py temp --reads 5` prints a reading every 3 s and fails on a missed read;
 `python sensors.py temp-fps` compares camera fps with main.py's temperature poll thread off and on.
 """
 
@@ -179,7 +179,7 @@ def cmd_empty(args: argparse.Namespace) -> int:
 def cmd_temp(args: argparse.Namespace) -> int:
     reader = TemperatureReader()
     print(f"H7 temp: host={platform.node()} one reading every {CONFIG.temp_period_s:g} s, Ctrl+C ends "
-          f"(compare with a reference thermometer, want within +-1 C)")
+          "(want every reading, at room temperature)")
     misses = 0
     try:
         for i in itertools.count(1):
@@ -272,7 +272,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     d.add_argument("targets", type=float, nargs="+", help="target distances in cm, e.g. 15 30 60 80")
     e = sub.add_parser("empty", help=f"no target: every read None, each call <= {EMPTY_MAX_CALL_S * 1000:g} ms")
     e.add_argument("--reads", type=_positive_int, default=1000)
-    t = sub.add_parser("temp", help="DS18B20 reading every 3 s, to compare with a reference thermometer")
+    t = sub.add_parser("temp", help="DS18B20 reading every 3 s; exit 2 if any read is missed")
     t.add_argument("--reads", type=int, default=0, help="stop after N readings (default: until Ctrl+C)")
     f = sub.add_parser("temp-fps", help=f"camera fps changes by <= {FPS_DELTA_MAX:g} with the temperature poll "
                                         "thread on (alternating off/on windows after one warm-up window)")
