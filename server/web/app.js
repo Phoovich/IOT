@@ -5,15 +5,18 @@
 //   ...?mock=1                       mock /ws/live (js/mock.js), no backend needed; also from any static server
 //   ...?mock=1&drop=20               mock backend goes down for 5 s every 20 s (offline state + reconnect)
 //   ...?mock=1&history=empty|nulls|slow|fail|failonce   mock /api/history states (D2)
+//   ...?mock=1&calib=409|fail&coach=slow|504|504once|429|503|502|nodata|endfail   mock controls + coach (D3)
 import { realApi } from "./js/api.js";
+import { ControlsRow } from "./js/controls.js";
 import { HistoryRow } from "./js/history.js";
 import { LiveConnection, liveUrl } from "./js/live.js";
-import { MockServer, MockSocket, mockApi, mockFrame } from "./js/mock.js";
+import { MockServer, MockSocket, mockApi, mockFrame, withMockControls } from "./js/mock.js";
 import { RealtimeRow } from "./js/realtime.js";
 
 const params = new URLSearchParams(location.search);
 const MOCK = params.has("mock") || params.get("source") === "mock";
-const api = MOCK ? mockApi(params) : realApi();
+const api = MOCK ? withMockControls(mockApi(params), params) : realApi();
+let controls = null; // D3, started after D1: gets each /ws/live message for the last Gemini phone verdict
 
 function startLive() {
   let createSocket, frameUrl;
@@ -29,7 +32,10 @@ function startLive() {
   const row = new RealtimeRow(document, { frameUrl });
   const live = new LiveConnection({
     createSocket,
-    onMessage: (msg) => row.update(msg),
+    onMessage: (msg) => {
+      row.update(msg);
+      controls?.updateLive(msg);
+    },
     onStatus: (status) => row.setConnection(status),
   }).start();
   return { row, live, mock: MOCK };
@@ -40,4 +46,6 @@ function startHistory(live) {
 }
 
 const live = startLive();
-window.focusdesk = { ...live, history: startHistory(live), api }; // also read by tests/browser_check.js
+const history = startHistory(live);
+controls = new ControlsRow(document, api, { onSessionChange: () => history.load({ quiet: true }) });
+window.focusdesk = { ...live, history, controls, api }; // also read by tests/browser_check.js

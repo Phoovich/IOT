@@ -31,6 +31,9 @@ class Settings:
     phone_event_refresh_s: float = 5.0  # actuator_events.phone_distraction_int on change and this often
     # M6
     calibrate_timeout_s: float = 15.0  # /api/calibrate waits this long for 5 s of unbroken upright readings
+    # D3
+    coach_timeout_s: float = 8.0  # End Session -> coach text within the 10 s the D3 check allows
+    coach_rate_limit_retry_s: float = 30.0  # Retry-After the coach card shows after a Gemini 429
 
 
 SETTINGS = Settings()

@@ -218,3 +218,70 @@ export function mockApi(params = new URLSearchParams(), { delay = (ms) => new Pr
     },
   };
 }
+
+// ---------------------------------------------------------------- D3: /api/state, /api/calibrate, /api/end-session
+
+export const MOCK_COACH_TEXT = "[MOCK, not from Gemini] วันนี้ตั้งใจอ่านได้ดี แต่มีช่วงง่วง 4 ครั้งและนั่งหลังค่อมเกือบ 40% " +
+  "ของเวลา ห้องค่อนข้างร้อน ลองพักยืดตัวทุก 25 นาทีแล้วนั่งพิงพนักให้หลังตรง";
+const MOCK_STATS = { duration_min: 95.0, drowsy_count: 4, slouch_pct: 38.5, mean_motion_rms: 0.072, mean_temp_c: 31.4 };
+
+/** Adds the D3 calls to a mockApi(). ?calib=409|fail (default: ok after 6 s); ?coach=slow|504|504once|429|503|502|
+ * nodata|endfail (default: the canned MOCK text after 3 s). */
+export function withMockControls(api, params = new URLSearchParams(), { delay = (ms) => new Promise((r) => setTimeout(r, ms)), now = () => Date.now() } = {}) {
+  const calib = params.get("calib") ?? "";
+  const mode = params.get("coach") ?? "";
+  let coachCalls = 0;
+  let n = 1;
+  const state = { session_id: "sess_mock_demo", ear_baseline: 0.27, pitch_neutral: 11.5, dist_baseline_cm: 54.2,
+    chair_tilt_neutral: 4.2, updated_at: "2026-12-01T08:00:00Z", calibrated: true, calibrating: false };
+  const iso = () => new Date(now()).toISOString().slice(0, 19) + "Z";
+  return {
+    ...api,
+    async state() {
+      await delay(150);
+      return { ok: true, status: 200, data: { ...state } };
+    },
+    async calibrate() {
+      if (calib === "fail") {
+        await delay(800);
+        return { ok: false, status: 0, detail: "network error: Failed to fetch (mock)", retryAfterS: null };
+      }
+      state.calibrating = true;
+      await delay(calib === "409" ? 4000 : 6000);
+      state.calibrating = false;
+      if (calib === "409") {
+        return { ok: false, status: 409, retryAfterS: null, detail: "no 5 s of unbroken upright readings (seated, distance " +
+          "and head pitch) within 15 s; the previous baseline is kept" };
+      }
+      Object.assign(state, { dist_baseline_cm: Number((52 + Math.random() * 6).toFixed(2)),
+        pitch_neutral: Number((9 + Math.random() * 4).toFixed(2)), chair_tilt_neutral: Number((3.5 + Math.random()).toFixed(2)),
+        ear_baseline: Number((0.25 + Math.random() * 0.05).toFixed(3)), updated_at: iso(), calibrated: true });
+      return { ok: true, status: 200, data: { ...state, calibrate_published: true } };
+    },
+    async endSession(sessionId = null) {
+      coachCalls += 1;
+      if (mode === "endfail") {
+        await delay(800);
+        return { ok: false, status: 503, detail: "InfluxDB query failed: ConnectionError (mock)", retryAfterS: null };
+      }
+      const target = sessionId || state.session_id;
+      const ended = target === state.session_id;
+      if (ended) {
+        n += 1;
+        Object.assign(state, { session_id: `sess_mock_demo_${n}`, ear_baseline: null, pitch_neutral: null,
+          dist_baseline_cm: null, chair_tilt_neutral: null, updated_at: iso(), calibrated: false });
+      }
+      const base = { session_id: target, ended, new_session_id: state.session_id, stats: { ...MOCK_STATS },
+        coaching_summary: null, coach_error: null };
+      const err = (status, detail, retry = null) => ({ ok: true, status: 200, data: { ...base, coach_error: { status, detail, retry_after_s: retry } } });
+      if (mode === "nodata") return err(409, "this session has no readings, so there is nothing to coach");
+      if (mode === "503") return err(503, "GEMINI_API_KEY is not set on the backend (.env)");
+      const slow504 = mode === "504" || (mode === "504once" && coachCalls === 1); // the timeout takes the full 8 s
+      await delay(mode === "slow" ? 9000 : slow504 ? 8000 : 3000);
+      if (mode === "504" || (mode === "504once" && coachCalls === 1)) return err(504, "Gemini did not answer within 8 s");
+      if (mode === "429") return err(429, "Gemini quota exceeded (429)", 12);
+      if (mode === "502") return err(502, "Gemini error 503 UNAVAILABLE");
+      return { ok: true, status: 200, data: { ...base, coaching_summary: MOCK_COACH_TEXT } };
+    },
+  };
+}

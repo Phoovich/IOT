@@ -36,13 +36,39 @@
       <div id="cards" class="grid grid-cols-2 gap-3 content-start"></div>
     </section>
 
-    <!-- Row 2, controls + coach card (D3, #25). -->
-    <section id="controls" class="flex gap-2">
-      <button id="btn-calibrate" class="px-3 py-2 rounded bg-blue-600 text-white">5s Calibrate</button>
-      <button id="btn-end" class="px-3 py-2 rounded bg-slate-700 text-white">End Session</button>
+    <!-- Row 2, controls + coach card (D3, js/controls.js): /api/state, /api/calibrate, /api/end-session. -->
+    <section id="controls" class="grid md:grid-cols-3 gap-4 items-start">
+      <div class="space-y-2">
+        <div class="flex gap-2">
+          <button id="btn-calibrate" class="px-3 py-2 rounded bg-blue-600 text-white disabled:opacity-50">5s Calibrate</button>
+          <button id="btn-end" class="px-3 py-2 rounded bg-slate-700 text-white disabled:opacity-50">End Session</button>
+        </div>
+        <div id="calib-progress" class="hidden h-2 rounded bg-slate-200 overflow-hidden">
+          <div id="calib-bar" class="h-2 bg-blue-500 transition-all" style="width: 0%"></div>
+        </div>
+        <div id="calib-status" class="hidden rounded border px-3 py-2 text-sm"></div>
+      </div>
+      <div class="md:col-span-2 rounded bg-white p-3 shadow-sm text-sm">
+        <div class="flex flex-wrap items-baseline gap-2">
+          <span class="font-semibold">Session baseline</span>
+          <span id="baseline-session" class="font-mono text-xs text-slate-500">—</span>
+          <span id="baseline-state" class="rounded border px-2 py-0.5 text-xs">loading…</span>
+        </div>
+        <div id="baseline-values" class="mt-2 grid grid-cols-2 sm:grid-cols-4 gap-2"></div>
+      </div>
     </section>
 
-    <section id="coach" class="rounded bg-white p-4 shadow-sm"></section>
+    <section id="coach" class="rounded border p-4 shadow-sm space-y-2">
+      <div class="flex items-center gap-2">
+        <span id="coach-spinner" class="hidden inline-block w-4 h-4 rounded-full border-2 border-sky-500 border-t-transparent animate-spin"></span>
+        <span id="coach-title" class="font-semibold">Coach (Gemini)</span>
+        <button id="coach-retry" class="hidden ml-auto px-2 py-1 rounded bg-slate-700 text-white text-sm disabled:opacity-50">Retry</button>
+      </div>
+      <p id="coach-text" class="text-base leading-relaxed">End the session to get a short coaching summary from Gemini.</p>
+      <div id="coach-stats" class="text-sm text-slate-600"></div>
+      <div id="coach-note" class="text-xs text-slate-500"></div>
+      <div id="coach-phone" class="text-xs text-slate-500 border-t pt-2"></div>
+    </section>
 
     <!-- Row 3, history charts (D2, js/history.js): /api/history for 1h / 24h / 7d. -->
     <section id="history" class="space-y-3">
