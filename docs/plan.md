@@ -68,7 +68,7 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 
 | # | topic | pub | sub | QoS/retain | rate | payload |
 |---|---|---|---|---|---|---|
-| 1 | `desk/node/posture_light` | ESP32 | backend | 0 | 1 s | `{"chair_tilt_deg":4.2,"motion_rms":0.031,"ldr_raw":2150,"light_ok_int":1}` |
+| 1 | `desk/node/posture_light` | ESP32 | backend | 0 | 1 s | `{"chair_tilt_deg":4.2,"motion_rms":0.031,"ldr_raw":3120,"light_ok_int":1}` |
 | 2 | `desk/node/dock` | ESP32 | RPi, backend | 1, retained | on change | `{"phone_docked_int":0}` |
 | 3 | `desk/gw/desk_env` | RPi | backend, ESP32 | 0 | 2 s | `{"dist_cm":54.2,"seated_int":1,"too_close_int":0,"temp_c":31.1}` |
 | 4 | `desk/vision/state` | RPi | backend | 0 | ~1 s | `{"ear":0.18,"head_pitch_deg":11.5,"perclos":0.36,"drowsy_int":1,"phone_conf":0.47,"yolo_active_int":1,"fps":7.4}` |

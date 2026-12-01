@@ -512,7 +512,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
           '<text x="318" y="144" class="mono">10 kΩ</text>',
         legendExtra: '<span><i style="background:var(--w-gnd)"></i>ground, through the 10 kΩ resistor</span>'
       },
-      warn: 'Don’t wire it by the labels printed on the module. On our KY-018 the LDR sits between S and −, and the module’s own resistor looks open. With − on GND, a brighter room reads <b>lower</b> and the light flag flips. Put the LDR on <b>3.3V</b> (− pin to 3.3V) and a 10 kΩ resistor from GPIO4 to GND. Never use 5V: the ESP32’s analog input only reads up to about 3.3 V.',
+      warn: 'Don’t wire it by the labels printed on the module. On our KY-018 the LDR sits between S and −, and the module’s own resistor looks open (with − on GND it read a constant 0). Because the LDR is between S and −, wiring − to GND on a working module would make a brighter room read <b>lower</b> and flip the light flag (inferred in H3). Put the LDR on <b>3.3V</b> (− pin to 3.3V) and a 10 kΩ resistor from GPIO4 to GND. Never use 5V: the ESP32’s analog input only reads up to about 3.3 V.',
       facts: [
         ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>ldr_raw</code> (0–4095, brighter is higher) and <code>light_ok_int</code>.'],
         ['Where the threshold comes from', 'Step H3 (1 Dec 2026) measured it covered (median 1569, max 1627), in room light (median 3120, min 3110) and under a desk lamp (median 3413). <code>LIGHT_OK_MIN</code> is 2369, just above halfway between the highest covered reading and the lowest room reading. Redo H3 if the LDR or the resistor changes.']
@@ -648,13 +648,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   // KY-018
   $('sim-ldr').innerHTML =
     '<h3>Try it</h3>' +
-    '<div class="ctrl"><label for="ldr-l">Desk brightness <output id="ldr-l-o"></output></label><input type="range" id="ldr-l" min="0" max="100" value="60"></div>' +
+    '<div class="ctrl"><label for="ldr-l">Desk brightness <output id="ldr-l-o"></output></label><input type="range" id="ldr-l" min="0" max="100" value="82"></div>' +
     '<div class="verdict" id="ldr-v"></div><pre class="payload" id="ldr-p"></pre>' +
     '<p class="lede" style="margin:0;font-size:14px">With the LDR on 3.3V and 10 kΩ to GND, brighter means a higher number. Light is OK from 2369 up (step H3).</p>';
   function ldr() {
     var l = +$('ldr-l').value; var raw = Math.round(1400 + l * 21);
     var ok = raw >= 2369 ? 1 : 0;
-    $('ldr-l-o').textContent = l < 15 ? 'dark' : l < 40 ? 'dim' : l < 75 ? 'normal' : 'bright';
+    $('ldr-l-o').textContent = raw < 1700 ? 'dark' : raw < 2369 ? 'dim' : raw < 3350 ? 'normal' : 'bright';
     $('ldr-v').innerHTML = ok ? badge('good', 'light OK: camera trusted') : badge('bad', 'too dark: drowsy fan rule paused');
     $('ldr-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: 88.4, motion_rms: 0.031, ldr_raw: raw, light_ok_int: ok });
   }
