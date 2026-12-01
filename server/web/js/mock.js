@@ -164,3 +164,57 @@ export function mockFrame(t, scenario) {
   g.fillText(`t = ${t.toFixed(1)} s`, 470, 430);
   return canvas.toDataURL("image/jpeg", 0.7);
 }
+
+// ---------------------------------------------------------------- D2: /api/history without a backend
+
+export const HISTORY_FIELDS = ["perclos", "head_pitch_deg", "temp_c", "dist_delta_cm", "fan_on_int",
+  "phone_distraction_int", "slouch_int"];
+const HISTORY_EVERY = { "1h": ["1m", 60e3, 3600e3], "24h": ["10m", 600e3, 86400e3], "7d": ["1h", 3600e3, 7 * 86400e3] };
+
+/** A /api/history body (M7 contract) for `window`, generated like tools/seed_influx.py: study blocks with
+ * drowsy dips, a heat cycle and slouch / phone episodes. mode "empty" → no points, "nulls" → some v null. */
+export function mockHistory(window, { now = Date.now(), mode = "", sessionId = null } = {}) {
+  const [every, stepMs, spanMs] = HISTORY_EVERY[window];
+  const series = Object.fromEntries(HISTORY_FIELDS.map((f) => [f, []]));
+  if (mode === "empty") return { window, every, session_id: sessionId, series };
+  const start = Math.ceil((now - spanMs) / stepMs) * stepMs;
+  for (let t = start, i = 0; t <= now; t += stepMs, i++) {
+    const local = new Date(t + 7 * 3600e3); // Bangkok
+    const h = local.getUTCHours() + local.getUTCMinutes() / 60;
+    const studying = window === "1h" || (h >= 9 && h < 11) || (h >= 13.5 && h < 16) || (h >= 19.5 && h < 22.5);
+    if (!studying) continue;
+    const dip = Math.exp(-((h - 14.6) ** 2) / 0.35) + Math.max(0, h - 21.5) * 0.35;
+    const wobble = Math.sin(i * 0.7) * 0.03;
+    const perclos = Math.min(0.9, Math.max(0, 0.08 + 0.32 * dip + wobble + (window === "1h" ? 0.25 * Math.max(0, Math.sin(i / 9)) : 0)));
+    const temp = 28 + 3.6 * Math.exp(-((h - 14) ** 2) / 6) + Math.sin(i * 0.3) * 0.3 + (window === "1h" ? 2.4 : 0);
+    const slouch = Math.sin(i / 7) > 0.75 ? 1 : 0;
+    const phone = Math.sin(i / 5 + 2) > 0.9 ? 1 : 0;
+    const iso = new Date(t).toISOString().slice(0, 19) + "Z";
+    const v = {
+      perclos, head_pitch_deg: 10 + 12 * slouch + Math.sin(i * 0.5) * 1.5, temp_c: temp,
+      dist_delta_cm: 14 * slouch + Math.sin(i * 0.9) * 1.5, fan_on_int: perclos > 0.3 || temp > 30 ? 1 : 0,
+      phone_distraction_int: phone, slouch_int: slouch,
+    };
+    for (const f of HISTORY_FIELDS) {
+      const value = mode === "nulls" && i % 9 === 4 && f !== "fan_on_int" ? null : Number(v[f].toFixed(4));
+      series[f].push({ t: iso, v: value });
+    }
+  }
+  return { window, every, session_id: sessionId, series };
+}
+
+/** realApi() twin for ?mock=1. ?history=empty | nulls | slow | fail | failonce. */
+export function mockApi(params = new URLSearchParams(), { delay = (ms) => new Promise((r) => setTimeout(r, ms)) } = {}) {
+  const mode = params.get("history") ?? "";
+  let calls = 0;
+  return {
+    async history(window, sessionId) {
+      calls += 1;
+      await delay(mode === "slow" ? 3000 : 250);
+      if (mode === "fail" || (mode === "failonce" && calls === 1)) {
+        return { ok: false, status: 503, detail: "InfluxDB query failed: ConnectionError (mock)", retryAfterS: null };
+      }
+      return { ok: true, status: 200, data: mockHistory(window, { mode, sessionId }) };
+    },
+  };
+}
