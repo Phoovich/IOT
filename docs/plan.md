@@ -367,6 +367,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - do: publish topics 1, 2, 6 (LWT); subscribe 3, 7, C1; implement local guard §1.4 in `lib/fan_guard` as a pure function of (cmd, cmd_age, seated, seated_age, gw_online, mqtt_connected)
   - unit check: `pio test -e native` passes cases: all good → HIGH; cmd 16 s old → LOW; seated 0 → LOW; gw offline → LOW; MQTT down → LOW
   - live check: `tools/mqtt_rate.py desk/node/posture_light 60` → 1.0±0.2 Hz; unplug ESP32 → `desk/node/status`=`offline` within 25 s
+  - deviation: topic 2 goes out at QoS 0, not the QoS 1 in §1.3, because PubSubClient can only publish QoS 0. It stays retained. A QoS 0 message over TCP is lost only when the connection drops, and the node republishes the current dock state on every MQTT (re)connect, so the retained state heals as soon as the node is back
 - [ ] M3 RPi MQTT + service — issue #18
   - deps: M1, H6, H7, C3 · files: `gateway/mqtt_io.py`, `gateway/main.py`, `gateway/systemd/focusdesk.service`
   - check: topic 3 at 0.5±0.1 Hz; lift phone → `yolo_active_int`=1 within 1 s of `desk/node/dock` change; reboot RPi → service back and publishing within 90 s
