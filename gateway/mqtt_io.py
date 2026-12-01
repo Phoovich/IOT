@@ -1,4 +1,4 @@
-"""paho-mqtt client for the gateway (M3): LWT, publishers, subscriptions to dock, light gate and calibrate."""
+"""paho-mqtt client for the gateway (M3): LWT, publishers, subscriptions to dock and calibrate."""
 
 import json
 import logging
@@ -22,10 +22,8 @@ def parse_flag(payload: bytes, key: str) -> bool:
 
 
 class GatewayMqtt:
-    def __init__(self, on_dock: Callable[[bool], None], on_light_gate: Callable[[bool], None],
-                 on_calibrate: Callable[[], None]) -> None:
+    def __init__(self, on_dock: Callable[[bool], None], on_calibrate: Callable[[], None]) -> None:
         self._on_dock = on_dock
-        self._on_light_gate = on_light_gate
         self._on_calibrate = on_calibrate
         self.client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, client_id="focusdesk-gw")
         self.client.will_set(topics.GW_STATUS, "offline", qos=1, retain=True)
@@ -60,7 +58,7 @@ class GatewayMqtt:
             return
         log.info("MQTT connected to %s:%d", CONFIG.mqtt_host, CONFIG.mqtt_port)
         client.publish(topics.GW_STATUS, "online", qos=1, retain=True)
-        client.subscribe([(topics.DOCK, 1), (topics.LIGHT_GATE, 1), (topics.CALIBRATE, 1)])
+        client.subscribe([(topics.DOCK, 1), (topics.CALIBRATE, 1)])
 
     def _handle_message(self, client: mqtt.Client, userdata: Any, msg: mqtt.MQTTMessage) -> None:
         """A bad payload is logged and dropped: this runs on paho's thread, where an exception would end the loop."""
@@ -69,8 +67,6 @@ class GatewayMqtt:
                 docked = parse_flag(msg.payload, "phone_docked_int")
                 log.info("dock: %s", "docked" if docked else "lifted")
                 self._on_dock(docked)
-            elif msg.topic == topics.LIGHT_GATE:
-                self._on_light_gate(parse_flag(msg.payload, "light_ok_int"))
             elif msg.topic == topics.CALIBRATE:
                 log.info("recalibrate requested")
                 self._on_calibrate()

@@ -783,7 +783,6 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     { n: '6', t: 'desk/node/status', pub: 'esp', sub: ['be'], rate: 'on connect / drop', qos: 'QoS 1, retained (LWT)', p: '"online" / "offline"', why: 'If the ESP32 loses power, the broker posts "offline" for it automatically.' },
     { n: '7', t: 'desk/gw/status', pub: 'rpi', sub: ['be', 'esp'], rate: 'on connect / drop', qos: 'QoS 1, retained (LWT)', p: '"online" / "offline"', why: 'Same for the Pi. The ESP32 turns the fan off if the Pi goes offline.' },
     { n: 'C1', t: 'desk/fan/cmd', pub: 'be', sub: ['esp'], rate: 'on change + every 5 s', qos: 'QoS 1', p: '{"fan_on_int":1,"reason":"DROWSY"}', why: 'The backend tells the ESP32 to switch the fan, and why.' },
-    { n: 'C2', t: 'desk/vision/light_gate', pub: 'be', sub: ['rpi'], rate: 'when it changes', qos: 'QoS 1, retained', p: '{"light_ok_int":0}', why: 'Tells the Pi when it’s too dark to judge eyes.' }
   ];
   var NAME = { esp: 'ESP32', rpi: 'Raspberry Pi', be: 'Backend' };
   var list = $('topicList');

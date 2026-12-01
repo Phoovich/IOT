@@ -33,9 +33,8 @@ def backend_models():
 class Callbacks:
     def __init__(self) -> None:
         self.docked: list[bool] = []
-        self.light: list[bool] = []
         self.calibrations = 0
-        self.gw = GatewayMqtt(self.docked.append, self.light.append, self.calibrate)
+        self.gw = GatewayMqtt(self.docked.append, self.calibrate)
 
     def calibrate(self) -> None:
         self.calibrations += 1
@@ -56,12 +55,6 @@ def test_dock_message_sets_the_gate(cb: Callbacks, payload: str, docked: bool) -
     assert cb.docked == [docked]
 
 
-@pytest.mark.parametrize("payload,ok", [('{"light_ok_int":0}', False), ('{"light_ok_int":1}', True)])
-def test_light_gate_message_sets_light_ok(cb: Callbacks, payload: str, ok: bool) -> None:
-    cb.send(topics.LIGHT_GATE, payload)
-    assert cb.light == [ok]
-
-
 @pytest.mark.parametrize("payload", ["", "{}", '{"session_id":"sess_20261130_052010"}', "not json", b"\xff\xfe"])
 def test_calibrate_message_recalibrates_whatever_the_payload(cb: Callbacks, payload: bytes | str) -> None:
     cb.send(topics.CALIBRATE, payload)
@@ -78,17 +71,11 @@ def test_malformed_dock_payload_is_ignored_with_a_log_line(cb: Callbacks, caplog
     assert any("ignored" in r.message for r in caplog.records)
 
 
-def test_malformed_light_gate_payload_is_ignored(cb: Callbacks, caplog) -> None:
-    with caplog.at_level(logging.WARNING, logger="mqtt_io"):
-        cb.send(topics.LIGHT_GATE, '{"light_ok_int":7}')
-    assert cb.light == [] and any("ignored" in r.message for r in caplog.records)
-
-
 def test_a_failing_callback_does_not_escape_paho_thread(caplog) -> None:
     def boom() -> None:
         raise RuntimeError("recalibrate broke")
 
-    gw = GatewayMqtt(lambda d: None, lambda ok: None, boom)
+    gw = GatewayMqtt(lambda d: None, boom)
     with caplog.at_level(logging.WARNING, logger="mqtt_io"):
         gw.client.on_message(gw.client, None, SimpleNamespace(topic=topics.CALIBRATE, payload=b""))
     assert any("recalibrate broke" in r.message for r in caplog.records)
@@ -101,7 +88,7 @@ def test_connect_publishes_online_retained_and_subscribes(cb: Callbacks) -> None
     cb.gw.client.on_connect(fake, None, None, SimpleNamespace(is_failure=False), None)
     assert ("publish", (topics.GW_STATUS, "online"), {"qos": 1, "retain": True}) in calls
     subscribe = next(c for c in calls if c[0] == "subscribe")
-    assert dict(subscribe[1][0]) == {topics.DOCK: 1, topics.LIGHT_GATE: 1, topics.CALIBRATE: 1}
+    assert dict(subscribe[1][0]) == {topics.DOCK: 1, topics.CALIBRATE: 1}
 
 
 def test_refused_connect_publishes_nothing(cb: Callbacks) -> None:

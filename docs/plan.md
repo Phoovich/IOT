@@ -76,7 +76,6 @@ Deadline: 2026-12-02 09:00 (myCourseVille). Plan written 2026-11-25. 7 days.
 | 6 | `desk/node/status` | ESP32 LWT | backend | 1, retained | — | `"online"`/`"offline"` |
 | 7 | `desk/gw/status` | RPi LWT | backend, ESP32 | 1, retained | — | `"online"`/`"offline"` |
 | C1 | `desk/fan/cmd` | backend | ESP32 | 1 | on change + every 5 s refresh | `{"fan_on_int":1,"reason":"DROWSY"}` |
-| C2 | `desk/vision/light_gate` | backend | RPi | 1, retained | on change | `{"light_ok_int":0}` |
 | C3 | `desk/vision/calibrate` | backend | RPi | 1, not retained | on Calibrate (`/api/calibrate`) | `{"session_id":"sess_20261130_052010"}` |
 
 Keepalive 15 s on both clients.
@@ -191,6 +190,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | X14 | privacy crop: crop the YOLO box + 15% and blur the face (from MediaPipe) | same crop; every face box (FaceLandmarker plus FaceDetector on the frame and the crop area, each grown 25%) filled with one flat colour, also where it overlaps the phone (C4, 2026-11-29) | on a public sample image a blur still let BlazeFace find faces in 2 of 16 crops and a flat fill in 0; a phone held in front of the face is covered too, so Gemini cannot confirm that frame and it stays YOLO-only |
 | X15 | HC-SR04 Echo divider 1 kΩ (series) / 1.8 kΩ (to GND) = 3.21 V | 1 kΩ (series) / 1 kΩ + 220 Ω in series (to GND) = 2.75 V (H6, 2026-11-30; not an xlsx override) | no 1.8 kΩ on hand; 2.75 V is still under 3.3 V and BCM24 reads the echo (H6 evidence); the map, the report source (its X13) and the wiring diagram sources use the new values; the report PDF and `02_wiring.png` need a re-export |
 | X16 | KY-018 module as-is (its on-board 10 kΩ divider, AO, 3.3 V) | module − → 3V3, S → GPIO4, middle pin open, external 10 kΩ from GPIO4 to GND (H3, 2026-12-01; not an xlsx override) | our unit's on-board resistor looks open (inferred from voltages and readings, see H3 lessons), and since S↔− is the LDR, wiring by the printed labels would invert brightness; §1.2 has the hookup; the report source and wiring diagram sources still show the stock hookup and need an update |
+| X17 | cmd topic C2 `desk/vision/light_gate`: backend relays `light_ok_int` to the RPi (md Edge AI → MQTT, "receives the light state via desk/vision/light_gate") | C2 dropped (operator, 2026-12-01; not an xlsx override) | nothing published or read it; the light gate is applied in backend fusion from `posture_light.light_ok_int` (§1.4). Do not use the md's Edge AI → MQTT light-state narrative in slides or the report. The report PDF still shows C2 and needs a re-export |
 
 Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with an Echo divider (values changed, X15), MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLO NCNN imgsz=320 (model changed, X13), privacy crop + face redaction (a flat fill, X14) → Gemini (model changed to `gemini-3.6-flash`, §1.7), FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
 

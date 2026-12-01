@@ -249,7 +249,6 @@ $ V_"out" = 5 "V" times (1.22 "k"Omega) / (1 "k"Omega + 1.22 "k"Omega) = 2.75 "V
     [5], [`desk/ai/verify`], [backend], [1], [`using_phone_int`, `object_seen`, `latency_ms`],
     [6–7], [`desk/node/status`, `desk/gw/status`], [LWT], [1, retained], [`"online"` / `"offline"`],
     [C1], [`desk/fan/cmd`], [backend], [1], [`fan_on_int`, `reason` ส่งซ้ำทุก 5 s],
-    [C2], [`desk/vision/light_gate`], [backend], [1, retained], [`light_ok_int`],
   ),
   caption: [MQTT topics หลังปรับ (keepalive 15 s)],
 ) <tbl-topics>
