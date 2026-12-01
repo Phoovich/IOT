@@ -1,7 +1,8 @@
 """HC-SR04 (H6) and KY-001 DS18B20 (H7) readers.
 
 H6 checks, run on the Pi from gateway/: `python sensors.py distance 15 30 60 80`, `python sensors.py empty`.
-H7 check: `python sensors.py temp` prints a reading every 3 s to compare with a reference thermometer.
+H7 checks: `python sensors.py temp` prints a reading every 3 s to compare with a reference thermometer;
+`python sensors.py temp-fps` compares camera fps with main.py's temperature poll thread off and on.
 """
 
 import argparse
@@ -23,6 +24,7 @@ MEDIAN_READS = 5
 DISTANCE_TOLERANCE_CM = 3.0
 EMPTY_MAX_CALL_S = 0.035
 W1_GLOB = "/sys/bus/w1/devices/28-*/temperature"
+FPS_DELTA_MAX = 1.0
 
 
 @dataclass
@@ -192,6 +194,69 @@ def cmd_temp(args: argparse.Namespace) -> int:
     return 2 if misses else 0
 
 
+def cmd_temp_fps(args: argparse.Namespace) -> int:
+    reader = TemperatureReader()
+    if reader.read_c() is None:  # with no reading every poll returns at once and the "on" windows test nothing
+        print(f"H7 temp-fps: no DS18B20 reading at {W1_GLOB}. Add dtoverlay=w1-gpio-pi5,gpiopin={CONFIG.pins.one_wire}"
+              " to /boot/firmware/config.txt, reboot, and check the DQ wiring", file=sys.stderr)
+        return 1
+    from main import Shared, temp_loop  # here: main imports this module, and the other checks need no camera stack
+    from vision import VisionPipeline, frames, is_camera, open_source
+
+    shared = Shared()
+    pipe = VisionPipeline()  # before the camera opens, so a model load failure never leaves it held
+    cap = open_source(args.source)
+    fps: dict[str, list[float]] = {"off": [], "on": []}
+    phases = itertools.chain(["warm-up"], itertools.cycle(["off", "on"]))  # a cold pipeline runs slow; not counted
+    phase = next(phases)
+    poll: tuple[threading.Event, threading.Thread] | None = None
+    start: float | None = None
+    count, measured = 0, 0.0
+    try:
+        for frame, ts_ms in frames(cap, is_camera(args.source)):
+            pipe.process(frame, ts_ms)
+            now = time.monotonic()
+            if start is None:  # each window's clock starts at its first frame, after the last poll thread joined
+                start, count = now, 0
+                if phase == "on":  # the thread main.py runs, so the check measures the real poller
+                    stop = threading.Event()
+                    poll = stop, threading.Thread(target=temp_loop, args=(reader, shared, stop), name="temp",
+                                                  daemon=True)
+                    poll[1].start()
+                continue
+            count += 1
+            if now - start < args.window:
+                continue
+            print(f"  window {phase}: {count / (now - start):.2f} fps", flush=True)
+            if phase != "warm-up":
+                fps[phase].append(count / (now - start))
+                measured += now - start
+            start = None
+            if poll is not None:
+                poll[0].set()
+                poll[1].join()
+                poll = None
+            if phase == "on" and measured >= args.seconds:
+                break
+            phase = next(phases)
+    finally:
+        if poll is not None:
+            poll[0].set()
+            poll[1].join()
+        pipe.close()
+        cap.release()
+    if not fps["off"] or not fps["on"]:
+        print("H7 temp-fps: the source ended before one full window with the poller off and one with it on",
+              file=sys.stderr)
+        return 1
+    off, on = statistics.mean(fps["off"]), statistics.mean(fps["on"])
+    verdict = "PASS" if abs(on - off) <= FPS_DELTA_MAX else "FAIL"
+    print(f"H7 temp-fps: host={platform.node()} source={args.source} windows={len(fps['off'])} off+{len(fps['on'])} on "
+          f"fps_off={off:.2f} fps_on={on:.2f} delta={on - off:+.2f} last_temp_c={shared.temp_c} -> {verdict} "
+          f"(|delta| <= {FPS_DELTA_MAX:g})")
+    return 0 if verdict == "PASS" else 2
+
+
 def _positive_int(text: str) -> int:
     n = int(text)
     if n < 1:
@@ -209,8 +274,13 @@ def main(argv: Sequence[str] | None = None) -> int:
     e.add_argument("--reads", type=_positive_int, default=1000)
     t = sub.add_parser("temp", help="DS18B20 reading every 3 s, to compare with a reference thermometer")
     t.add_argument("--reads", type=int, default=0, help="stop after N readings (default: until Ctrl+C)")
+    f = sub.add_parser("temp-fps", help=f"camera fps changes by <= {FPS_DELTA_MAX:g} with the temperature poll "
+                                        "thread on (alternating off/on windows after one warm-up window)")
+    f.add_argument("--seconds", type=float, default=120.0, help="total measured time, in off/on window pairs")
+    f.add_argument("--window", type=float, default=15.0, help="seconds per window")
+    f.add_argument("--source", default=CONFIG.camera_source, help="picam (Pi CSI camera), webcam index or video file")
     args = p.parse_args(argv)
-    return {"distance": cmd_distance, "empty": cmd_empty, "temp": cmd_temp}[args.cmd](args)
+    return {"distance": cmd_distance, "empty": cmd_empty, "temp": cmd_temp, "temp-fps": cmd_temp_fps}[args.cmd](args)
 
 
 if __name__ == "__main__":
