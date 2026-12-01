@@ -29,12 +29,16 @@ LinkState link_state;
 
 PostureWindow posture;
 uint32_t i2c_errors = 0;
+uint32_t ldr_sum = 0;
+uint16_t ldr_count = 0;
 uint32_t last_sample_ms = 0;
 uint32_t last_report_ms = 0;
 
-static void sample_posture(uint32_t now) {
-  if (now - last_sample_ms < MPU_SAMPLE_PERIOD_MS) return;
+static void sample_window(uint32_t now) {
+  if (now - last_sample_ms < SAMPLE_PERIOD_MS) return;
   last_sample_ms = now;
+  ldr_sum += analogRead(PIN_LDR);
+  ldr_count++;
   const MpuSample s = mpu_read();
   if (s.ok) {
     posture.add(s.ax_g, s.ay_g, s.az_g);
@@ -43,13 +47,17 @@ static void sample_posture(uint32_t now) {
   }
 }
 
-// H2 serial report; M2 replaces the print with the TOPIC_POSTURE_LIGHT publish
-static void report_posture(uint32_t now) {
+// H2/H3 serial report; M2 replaces the prints with the TOPIC_POSTURE_LIGHT publish
+static void report_window(uint32_t now) {
   if (now - last_report_ms < PUBLISH_PERIOD_MS) return;
   last_report_ms = now;
   Serial.printf("mpu tilt=%.2f rms=%.4f n=%u err=%lu\n", posture.mean_tilt_deg(), posture.motion_rms(),
                 posture.count(), static_cast<unsigned long>(i2c_errors));
   posture.reset();
+  const uint16_t ldr_raw = ldr_sum / ldr_count;  // sample_window runs first, so ldr_count >= 1
+  Serial.printf("ldr raw=%u ok=%d n=%u\n", ldr_raw, ldr_raw >= LIGHT_OK_MIN, ldr_count);
+  ldr_sum = 0;
+  ldr_count = 0;
 }
 
 static void on_message(char* topic, byte* payload, unsigned int len) {
@@ -87,8 +95,8 @@ void loop() {
   ensure_connected();
   mqtt.loop();
   const uint32_t now = millis();
-  sample_posture(now);
-  report_posture(now);
-  // TODO(H3, H4, M2): sample LDR and Hall; publish TOPIC_POSTURE_LIGHT and TOPIC_DOCK
+  sample_window(now);
+  report_window(now);
+  // TODO(H4, M2): sample Hall; publish TOPIC_POSTURE_LIGHT and TOPIC_DOCK
   apply_fan_guard();
 }

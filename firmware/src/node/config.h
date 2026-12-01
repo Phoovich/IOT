@@ -13,7 +13,7 @@ constexpr uint16_t I2C_TIMEOUT_MS = 50;
 constexpr uint8_t MPU_ADDR = 0x68;
 
 constexpr uint32_t PUBLISH_PERIOD_MS = 1000;
-constexpr uint32_t MPU_SAMPLE_PERIOD_MS = 20;  // 50 Hz; one PostureWindow per publish period
+constexpr uint32_t SAMPLE_PERIOD_MS = 20;  // 50 Hz MPU + LDR samples; one window per publish period
 constexpr uint32_t HALL_DEBOUNCE_MS = 300;
 constexpr uint16_t MQTT_KEEPALIVE_S = 15;
 constexpr uint16_t MQTT_BUFFER_BYTES = 512;
