@@ -9,7 +9,8 @@ flowchart LR
     EG["GND"]
   end
   MPU["MPU6050 GY-521<br/>SDA, SCL, VCC, GND<br/>4-core cable ≤0.8m"]
-  LDR["KY-018<br/>AO, 3.3V"]
+  LDR["KY-018 LDR<br/>middle pin not connected"]
+  RLDR["10 kΩ resistor<br/>other end to GND"]
   HALL["KY-003<br/>S, 3.3V"]
   RLY["KY-019<br/>S, VCC, GND"]
   CHG["5V/2A charger"]
@@ -17,7 +18,9 @@ flowchart LR
   E21 --> MPU
   E22 --> MPU
   E5 --> MPU
-  E34 --> LDR
+  E34 -- "S" --> LDR
+  E5 -- "− pin" --> LDR
+  E34 --> RLDR
   E18 --> HALL
   E25 --> RLY
   CHG -- "5V" --> RLY

@@ -500,15 +500,22 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
       lede: 'A light-dependent resistor that reads how bright the desk is. When it’s too dark, the camera can’t judge your eyes reliably, so the drowsy fan rule is switched off.',
       pills: ['Rubric #1 sensor type', 'Rubric #3 node sensor'],
       wiring: {
-        aria: 'ESP32 GPIO4 to S, 3.3V to plus, GND to minus on the KY-018.',
-        board: board(ESP, ['GPIO4 · ADC', '3.3V', 'GND']),
-        module: { name: 'KY-018', sub: 'light sensor (LDR)', color: '#1a5fb4', pins: ['S', '+', '−'] },
-        wires: [{ from: 0, to: 0, c: 'sig', name: 'analog signal' }, { from: 1, to: 1, c: 'v33' }, { from: 2, to: 2, c: 'gnd' }]
+        aria: 'ESP32 GPIO4 to S on the KY-018, ESP32 3.3V to the KY-018 minus pin, KY-018 middle pin not connected, and a 10 kilo-ohm resistor from GPIO4 to GND.',
+        board: board(ESP, ['GPIO4 · ADC', 'GND', '3.3V']),
+        module: { name: 'KY-018', sub: 'light sensor (LDR)', color: '#1a5fb4', pins: ['S', 'middle · not connected', '−'] },
+        wires: [{ from: 0, to: 0, c: 'sig', name: 'analog signal' }, { from: 2, to: 2, c: 'v33', name: '3.3 V to the − pin' }],
+        extra:
+          '<path class="wire" style="stroke:var(--w-sig)" d="M300 116 V124"/>' +
+          '<rect x="291" y="124" width="18" height="30" rx="3" fill="var(--panel)" stroke="var(--fg)" stroke-width="2"/>' +
+          '<path class="wire" style="stroke:var(--w-gnd)" d="M300 154 V166 M220 166 H300"/>' +
+          '<circle cx="300" cy="116" r="6" fill="var(--w-sig)"/>' +
+          '<text x="318" y="144" class="mono">10 kΩ</text>',
+        legendExtra: '<span><i style="background:var(--w-gnd)"></i>ground, through the 10 kΩ resistor</span>'
       },
-      warn: 'Power it from <b>3.3V, not 5V</b>. The ESP32’s analog input only reads up to about 3.3 V.',
+      warn: 'Don’t wire it by the labels printed on the module. On our KY-018 the LDR sits between S and −, and the module’s own resistor looks open (with − on GND it read a constant 0). Because the LDR is between S and −, wiring − to GND on a working module would make a brighter room read <b>lower</b> and flip the light flag (inferred in H3). Put the LDR on <b>3.3V</b> (− pin to 3.3V) and a 10 kΩ resistor from GPIO4 to GND. Never use 5V: the ESP32’s analog input only reads up to about 3.3 V.',
       facts: [
-        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>ldr_raw</code> (0–4095) and <code>light_ok_int</code>.'],
-        ['Where the threshold comes from', 'In step H3 you measure it covered and under a desk lamp, then pick <code>LIGHT_OK_MIN</code>. It’s 1500 for now.']
+        ['What it sends', 'Every second, on <code>desk/node/posture_light</code>: <code>ldr_raw</code> (0–4095, brighter is higher) and <code>light_ok_int</code>.'],
+        ['Where the threshold comes from', 'Step H3 (1 Dec 2026) measured it covered (median 1569, max 1627), in room light (median 3120, min 3110) and under a desk lamp (median 3413). <code>LIGHT_OK_MIN</code> is 2369, just above halfway between the highest covered reading and the lowest room reading. Redo H3 if the LDR or the resistor changes.']
       ],
       steps: [['H3', 'Covered vs lamp readings differ by more than 1000; set LIGHT_OK_MIN']],
       sim: 'ldr'
@@ -633,7 +640,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
     var rms = f ? 0.085 : 0.012;
     var raw = MPU_NEUTRAL - t;
     var lean = Math.abs(MPU_NEUTRAL) - Math.abs(raw);
-    $('mpu-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: +raw.toFixed(1), motion_rms: rms, ldr_raw: 2150, light_ok_int: 1 });
+    $('mpu-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: +raw.toFixed(1), motion_rms: rms, ldr_raw: 3120, light_ok_int: 1 });
     $('mpu-lean').innerHTML = 'Backend, with upright calibrated at ' + MPU_NEUTRAL.toFixed(1) + '°: <code>chair_lean_deg = ' + lean.toFixed(1) + '</code> (written to <code>posture_state</code>).';
   }
   $('mpu-tilt').addEventListener('input', mpu); $('mpu-fidget').addEventListener('change', mpu); mpu();
@@ -641,13 +648,13 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
   // KY-018
   $('sim-ldr').innerHTML =
     '<h3>Try it</h3>' +
-    '<div class="ctrl"><label for="ldr-l">Desk brightness <output id="ldr-l-o"></output></label><input type="range" id="ldr-l" min="0" max="100" value="60"></div>' +
+    '<div class="ctrl"><label for="ldr-l">Desk brightness <output id="ldr-l-o"></output></label><input type="range" id="ldr-l" min="0" max="100" value="82"></div>' +
     '<div class="verdict" id="ldr-v"></div><pre class="payload" id="ldr-p"></pre>' +
-    '<p class="lede" style="margin:0;font-size:14px">Whether brighter means higher or lower numbers depends on the module. Step H3 measures it on yours.</p>';
+    '<p class="lede" style="margin:0;font-size:14px">With the LDR on 3.3V and 10 kΩ to GND, brighter means a higher number. Light is OK from 2369 up (step H3).</p>';
   function ldr() {
-    var l = +$('ldr-l').value; var raw = Math.round(200 + l * 37);
-    var ok = raw >= 1500 ? 1 : 0;
-    $('ldr-l-o').textContent = l < 15 ? 'dark' : l < 40 ? 'dim' : l < 75 ? 'normal' : 'bright';
+    var l = +$('ldr-l').value; var raw = Math.round(1400 + l * 21);
+    var ok = raw >= 2369 ? 1 : 0;
+    $('ldr-l-o').textContent = raw < 1700 ? 'dark' : raw < 2369 ? 'dim' : raw < 3350 ? 'normal' : 'bright';
     $('ldr-v').innerHTML = ok ? badge('good', 'light OK: camera trusted') : badge('bad', 'too dark: drowsy fan rule paused');
     $('ldr-p').innerHTML = payload('desk/node/posture_light', { chair_tilt_deg: 88.4, motion_rms: 0.031, ldr_raw: raw, light_ok_int: ok });
   }
@@ -768,7 +775,7 @@ input[type="range"] { width: 100%; accent-color: var(--accent); }
 
   // ---------- topic explorer ----------
   var TOPICS = [
-    { n: '1', t: 'desk/node/posture_light', pub: 'esp', sub: ['be'], rate: 'every 1 s', qos: 'QoS 0', p: '{"chair_tilt_deg":88.4,"motion_rms":0.031,"ldr_raw":2150,"light_ok_int":1}', why: 'Chair lean, fidgeting and room light from the chair-side node.' },
+    { n: '1', t: 'desk/node/posture_light', pub: 'esp', sub: ['be'], rate: 'every 1 s', qos: 'QoS 0', p: '{"chair_tilt_deg":88.4,"motion_rms":0.031,"ldr_raw":3120,"light_ok_int":1}', why: 'Chair lean, fidgeting and room light from the chair-side node.' },
     { n: '2', t: 'desk/node/dock', pub: 'esp', sub: ['rpi', 'be'], rate: 'when it changes', qos: 'QoS 1, retained', p: '{"phone_docked_int":0}', why: 'Phone on or off the dock. The Pi only runs YOLO while the phone is off.' },
     { n: '3', t: 'desk/gw/desk_env', pub: 'rpi', sub: ['be', 'esp'], rate: 'every 2 s', qos: 'QoS 0', p: '{"dist_cm":54.2,"seated_int":1,"too_close_int":0,"temp_c":31.1}', why: 'Distance, seated and temperature. The ESP32 also listens, so it can keep the fan off when nobody is sitting.' },
     { n: '4', t: 'desk/vision/state', pub: 'rpi', sub: ['be'], rate: 'about every 1 s', qos: 'QoS 0', p: '{"ear":0.18,"head_pitch_deg":11.5,"perclos":0.36,"drowsy_int":1,"phone_conf":0.47,"yolo_active_int":1,"fps":7.4}', why: 'What the camera sees: eye closure, head angle, drowsiness and phone.' },
