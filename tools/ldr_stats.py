@@ -4,8 +4,8 @@ Usage: python tools/ldr_stats.py [--seconds 10] [--port /dev/cu.usbmodem101]
 Reads the `ldr_raw=N` field of the node's once-a-second `mpu ... ldr_raw=N light_ok=N ...` line. Asks for each
 light condition in turn, captures that many seconds of lines, and prints their stats.
 Verdict: one line ending `-> PASS` / `-> FAIL` (exit 0 / 2). PASS when the lamp median beats the covered median
-by more than 1000 and room light reads above covered; only then it suggests LIGHT_OK_MIN (midpoint of the
-covered and room medians, so normal room light counts as light_ok=1).
+by more than 1000 and every covered reading is below every room reading; only then it suggests LIGHT_OK_MIN
+(midpoint of the covered and room medians, so normal room light counts as light_ok=1).
 Error, no verdict: exit 1 when no port is found or no `ldr_raw=` line arrives in a phase.
 """
 
@@ -55,12 +55,11 @@ def capture(s: serial.Serial, seconds: float) -> list[int]:
     return raws
 
 
-def phase(s: serial.Serial, name: str, prompt: str, seconds: float) -> float:
+def phase(s: serial.Serial, name: str, prompt: str, seconds: float) -> list[int]:
     input(f"{prompt}, then press Enter")
     raws = capture(s, seconds)
-    median = statistics.median(raws)
-    print(f"{name}: lines={len(raws)} median={median:g} min={min(raws)} max={max(raws)}")
-    return median
+    print(f"{name}: lines={len(raws)} median={statistics.median(raws):g} min={min(raws)} max={max(raws)}")
+    return raws
 
 
 def main() -> int:
@@ -80,18 +79,21 @@ def main() -> int:
     finally:
         s.close()
 
-    diff = lamp - covered
+    covered_med, room_med, lamp_med = (statistics.median(r) for r in (covered, room, lamp))
+    diff = lamp_med - covered_med
+    separated = max(covered) < min(room)
     if diff < 0:
         print("covered reads higher than lit: the divider runs backwards. "
               "Swap the module's + and - wires (KY-018 is an LDR + 10 kOhm divider) and rerun.")
-    elif room <= covered:
-        print("room light reads no higher than covered, so no LIGHT_OK_MIN separates them; "
-              "check the room phase was uncovered and rerun.")
-    verdict = "PASS" if diff > MIN_DIFF and room > covered else "FAIL"
+    elif not separated:
+        print(f"covered and room readings overlap (covered max {max(covered)} >= room min {min(room)}), "
+              "so no LIGHT_OK_MIN separates them; check the room phase was uncovered and rerun.")
+    verdict = "PASS" if diff > MIN_DIFF and separated else "FAIL"
     if verdict == "PASS":
-        print(f"suggested LIGHT_OK_MIN = {round((covered + room) / 2)} (midpoint of covered and room medians)")
-    print(f"H3 ldr: lamp median {lamp:g} - covered median {covered:g} = {diff:g} (want > {MIN_DIFF}), "
-          f"room {room:g} {'>' if room > covered else '<='} covered -> {verdict}")
+        print(f"suggested LIGHT_OK_MIN = {round((covered_med + room_med) / 2)} "
+              "(midpoint of covered and room medians)")
+    print(f"H3 ldr: lamp median {lamp_med:g} - covered median {covered_med:g} = {diff:g} (want > {MIN_DIFF}), "
+          f"covered max {max(covered)} {'<' if separated else '>='} room min {min(room)} -> {verdict}")
     return 0 if verdict == "PASS" else 2
 
 
