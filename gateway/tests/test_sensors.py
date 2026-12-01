@@ -278,3 +278,46 @@ def test_cli_empty_fails_on_a_call_slower_than_the_bound(monkeypatch, capsys, fa
     code = sensors.cmd_empty(argparse.Namespace(reads=2))
     last = capsys.readouterr().out.splitlines()[-1]
     assert code == 2 and "pinged=2 none=2 values=0" in last and "-> FAIL" in last
+
+
+def fake_w1(tmp_path, text: str | None, name: str = "28-0316a2795c1f") -> str:
+    """A fake /sys/bus/w1/devices folder; returns the glob pattern for its temperature files."""
+    if text is not None:
+        (tmp_path / name).mkdir()
+        (tmp_path / name / "temperature").write_text(text)
+    return str(tmp_path / "28-*" / "temperature")
+
+
+@pytest.mark.parametrize("text,want", [("24812\n", 24.812), ("-1500\n", -1.5), ("31000", 31.0)])
+def test_read_c_converts_millidegrees(tmp_path, text: str, want: float) -> None:
+    assert sensors.TemperatureReader(fake_w1(tmp_path, text)).read_c() == want
+
+
+@pytest.mark.parametrize("text", [None, "", "garbage", "85000\n"])
+def test_read_c_is_none_for_a_missing_device_or_a_failed_read(tmp_path, text: str | None) -> None:
+    assert sensors.TemperatureReader(fake_w1(tmp_path, text)).read_c() is None
+
+
+def test_read_c_is_none_when_the_read_raises(tmp_path) -> None:
+    pattern = fake_w1(tmp_path, None)
+    (tmp_path / "28-0316a2795c1f" / "temperature").mkdir(parents=True)  # reading a directory raises OSError
+    assert sensors.TemperatureReader(pattern).read_c() is None
+
+
+def test_read_c_finds_a_device_that_appears_after_the_reader(tmp_path) -> None:
+    reader = sensors.TemperatureReader(fake_w1(tmp_path, None))
+    assert reader.read_c() is None
+    fake_w1(tmp_path, "20000")
+    assert reader.read_c() == 20.0
+
+
+def test_cli_temp_prints_each_reading_and_fails_on_a_miss(monkeypatch, capsys, tmp_path) -> None:
+    pattern = fake_w1(tmp_path, "24812")
+    real = sensors.TemperatureReader
+    monkeypatch.setattr(sensors, "TemperatureReader", lambda: real(pattern))
+    monkeypatch.setattr(sensors.time, "sleep", lambda s: None)
+    assert sensors.main(["temp", "--reads", "2"]) == 0
+    assert capsys.readouterr().out.count("temp_c=24.812") == 2
+    (tmp_path / "28-0316a2795c1f" / "temperature").unlink()
+    assert sensors.main(["temp", "--reads", "1"]) == 2
+    assert "temp_c=none" in capsys.readouterr().out
