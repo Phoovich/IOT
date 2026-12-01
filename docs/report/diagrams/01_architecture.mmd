@@ -8,7 +8,7 @@ flowchart LR
   FAN["5V USB Fan<br/>(needs purchase)"]
   RAIL["5V/2A charger<br/>common GND"]
   subgraph GW["MCU-01 Raspberry Pi 5"]
-    CAM["CAM-01 webcam<br/>+15°, 28 cm stand"]
+    CAM["CAM-01 Pi Camera Module 3<br/>+15°, 28 cm stand"]
     US["HC-SR04: seated +<br/>slouch distance"]
     TMP["KY-001 DS18B20<br/>BCM4 1-Wire"]
     CV["MediaPipe EAR + Head Pitch<br/>Hall-gated YOLO11n"]
@@ -19,7 +19,7 @@ flowchart LR
     DB["InfluxDB v2 :8086"]
     UI["Web dashboard"]
   end
-  GEM["Gemini 2.5 Flash"]
+  GEM["gemini-3.6-flash"]
   RLY --> FAN
   RAIL --> RLY
   CAM --> CV
@@ -29,7 +29,7 @@ flowchart LR
   BRK --> BE
   BE --> DB
   BE --> UI
-  BE -- "cropped, face blurred" --> GEM
+  BE -- "cropped, faces flat-filled" --> GEM
   classDef node fill:#dbeafe,stroke:#1e40af
   classDef buy fill:#fde68a,stroke:#92400e
   classDef host fill:#dcfce7,stroke:#166534
