@@ -248,11 +248,14 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - deps: S2, H9 (or fallback cardboard dock) · files: `firmware/src/node/main.cpp`
   - do: magnet taped to phone case back; sensor under dock surface
   - check: 20 dock/lift cycles → serial shows exactly 20 `docked=1` and 20 `docked=0` transitions, no chatter (debounce 300 ms)
-- [ ] H5 KY-019 + fan rail `NEEDS-PURCHASE`(fan) — issue #6
-  - deps: S2 · files: `firmware/src/node/main.cpp`
+- [x] H5 KY-019 + fan rail `NEEDS-PURCHASE`(fan) — issue #6 (done 2026-12-01)
+  - deps: S2 · files: `firmware/src/node/main.cpp`, `firmware/src/relay_test/main.cpp` (env `relay_test`)
   - do: module VCC+GND from FAN-RAIL, GND tied to ESP32 GND, S←GPIO5, fan + through COM–NO
   - check: GPIO5 HIGH → fan spins and COM–NO continuity; LOW → stops; 50 toggles at 1 Hz → ESP32 never resets (no boot banner in serial)
   - FALLBACK: USB gadget or no load; pass = relay click + module LED on HIGH, off on LOW, 50 toggles no reset
+  - commands (from `firmware/`): `pio run -e relay_test -t upload`; `pio device monitor -b 115200`. The test holds GPIO5 HIGH for 15 s, then toggles it 50 times at 1 Hz.
+  - fan: the USB fan has its own soft power button that resets whenever power is cut (no fan that starts on power-up was found), so the button has to be pressed after each relay ON. `relay_test` holds HIGH 15 s for that; in the full system a DROWSY fan stays ON ≥60 s (demo 10 s) and HEAT until <29.5 °C, so there is time to press it. The 50 toggles are judged by the click and the module LED, since the fan stops at the first LOW and does not restart.
+  - evidence (2026-12-01, YD-ESP32-S3 N16R8, relay powered from the charger rail, flashed from a second computer because the laptop disk was full): operator confirmed fan spins during the 15 s hold after its button is pressed; 50 clicks with the module LED on for HIGH and off for LOW; one `BOOT` line only (no reset); with the relay off and the button pressed the fan stays off (fan on NO; first wiring had it on NC, found with the no-code test and moved). Serial log not pasted.
 - [x] H6 HC-SR04 + divider `[HUMAN]` `NO-SLACK` (rubric #1, #4) — issue #7 (done 2026-11-30)
   - deps: S3 · files: `gateway/sensors.py`, `gateway/config.py`, `gateway/tests/test_sensors.py`
   - do: before wiring to BCM24, check the divider by eye: 1 kΩ (brown black red) from Echo to the node, 1 kΩ + 220 Ω (red red brown) from the node to GND, every leg pushed fully in. The node should sit at 5 × 1.22 / 2.22 ≈ 2.75 V. No multimeter was on hand, so the measured-voltage check was dropped (2026-11-30); the 1 kΩ in series limits the current into BCM24 to about 1 mA if a leg is loose
