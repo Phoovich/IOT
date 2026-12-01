@@ -20,6 +20,17 @@ class Settings:
     fan_cmd_refresh_s: float = 5.0
     heat_on_c: float = 30.0
     heat_off_c: float = 29.5  # HEAT fan stays on until temp_c drops below this (hysteresis, §1.4)
+    # M7
+    live_period_s: float = 0.5  # /ws/live sends a snapshot this often (check: >= 1 msg/s)
+    max_upload_bytes: int = 2_000_000  # /api/upload-frame and /api/verify-phone JPEG size limit
+    gemini_min_interval_s: float = 12.0  # free tier: 5 requests/min per model
+    gemini_rate_limit_cooldown_s: float = 30.0  # after Gemini itself answers 429
+    phone_conf_confirm: float = 0.60  # YOLO alone confirms phone use above this (md policy table)
+    phone_yolo_hold_s: float = 3.0  # a YOLO confirm keeps PHONE_PAUSED this long (conf flickers)
+    phone_gemini_hold_s: float = 15.0  # a Gemini confirm holds until the next verify can run (> 12 s)
+    phone_event_refresh_s: float = 5.0  # actuator_events.phone_distraction_int on change and this often
+    # M6
+    calibrate_timeout_s: float = 15.0  # /api/calibrate waits this long for 5 s of unbroken upright readings
 
 
 SETTINGS = Settings()

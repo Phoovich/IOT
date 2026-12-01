@@ -64,7 +64,8 @@
 )
 #show table: set text(size: 10.5pt)
 #show table: set par(justify: false)
-#show table: it => block(breakable: false, it)
+// A table never splits across pages, unless it repeats its header because it is taller than a page.
+#show table: it => if it.children.any(c => c.func() == table.header) { it } else { block(breakable: false, it) }
 
 // ---------- Helpers ----------
 #let fig(path, cap, w: 100%) = figure(image(path, width: w), caption: cap)
@@ -130,10 +131,12 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 
 #note[*`KY-001` ไม่อยู่ใน xlsx แต่ทีมมีแล้ว:* md เปลี่ยน DHT11 เป็น `KY-001` (DS18B20) ส่วน xlsx ยังไม่มีแถวของ `KY-001` ทีมยืนยันเมื่อ 25 พ.ย. 2569 ว่ามีของแล้ว แผนนี้จึงใช้ `KY-001` บน RPi ตามแบบใน md และควรเพิ่มแถวนี้ใน xlsx (ขั้น S1)]
 
+#[
+#show figure: set block(breakable: true)
 #figure(
   table(
     columns: (auto, 1fr, 1fr, 1.2fr),
-    [*\#*], [*md เขียนว่า*], [*แผนนี้ใช้ (ตาม xlsx)*], [*ผลที่ตามมา*],
+    table.header([*\#*], [*md เขียนว่า*], [*แผนนี้ใช้ (ตาม xlsx)*], [*ผลที่ตามมา*]),
     [X1], [`MPU6050` ในพ็อดไร้สายหนีบปกเสื้อ สาย 5 cm, 100 kHz, power bank], [พ็อดหนีบพนักเก้าอี้ สาย 4 แกนตีเกลียว ≤ 0.8 m, 50 kHz, ESP32 วางบนโต๊ะเลี้ยงด้วย USB], [พนักเก้าอี้แบบตายตัวไม่ขยับเมื่อก้มตัวไปข้างหน้า จึงตรวจหลังค่อมจากระยะ HC-SR04 + head pitch แทน (แบบ A, @sec-slouch) ส่วน `MPU6050` วัดการเอนพนักและการขยับตัว ต้องเดินสายให้ไม่เกี่ยวเวลาลุก],
     [X2], [แท่นมือถือ `KY-032` IR บน RPi `BCM17`], [`KY-003` Hall บน ESP32 `GPIO18` + แม่เหล็กหลังเคส], [สัญญาณปลุก YOLO ต้องข้าม MQTT (topic `desk/node/dock`) ช้าลงราว 50–300 ms (ประมาณ)],
     [X3], [`KY-019` บน RPi `BCM25`, ตัดพัดลมแบบ local บน RPi], [`KY-019` บน ESP32 `GPIO5`], [ESP32 ต้อง subscribe สถานะการนั่งจาก RPi และตัดพัดลมเองเมื่อข้อมูลเก่ากว่า 15 s],
@@ -145,11 +148,14 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
     [X9], [software มี DHT11 library], [ตัดออก ใช้ kernel `w1-gpio` อ่าน `KY-001`], [ไม่มี dependency เพิ่ม],
     [X10], [Raspberry Pi 4 4GB], [Raspberry Pi 5 8GB (บอร์ดที่ทีมมีจริง)], [CPU เร็วขึ้น FPS น่าจะสูงกว่าที่ xlsx คาด; 1-Wire ใช้ `w1-gpio-pi5`; ไฟ 3 A จำกัด USB รวม 600 mA],
     [X11], [ESP32 DevKit V1 (`GPIO22`/`25`/`34`)], [ESP32-S3-N16R8 (บอร์ดที่ทีมมีจริง)], [S3 ไม่มี `GPIO22`/`25`/`34` และ PSRAM ใช้ `GPIO26`–`37` จึงย้าย SCL→`47`, LDR→`4`, relay→`5`],
+    [X12], [YOLOv8n NCNN `imgsz=320`], [YOLO11n NCNN `imgsz=320` (ทีมเลือกเมื่อ 29 พ.ย. 2569 จากผลขั้น C3)], [YOLOv8n ให้คะแนนมือถือในมือ (ค่ากลาง) 0.47–0.54 ทั้งที่ `imgsz` 320 และ 640 ซึ่งอยู่ในช่วง 0.30–0.60 ที่ต้องส่ง Gemini ส่วน YOLO11n ได้ 0.77 รูปแบบผลลัพธ์เหมือนกัน บนโน้ตบุ๊กช้ากว่าเล็กน้อย (24.6 กับ 27.4 fps ตอนยกมือถือ) ต้องวัดบน Pi ในขั้น E4],
+    [X13], [Echo divider 1 kΩ อนุกรม / 1.8 kΩ ลง GND = 3.21 V], [1 kΩ อนุกรม / 1 kΩ + 220 Ω อนุกรมกันลง GND = 2.75 V (ขั้น H6, 30 พ.ย. 2569; ไม่ได้มาจาก xlsx)], [ทีมไม่มี 1.8 kΩ; 2.75 V ยังต่ำกว่า 3.3 V และ RPi อ่าน Echo ได้ถูกต้องในขั้น H6],
   ),
   caption: [การเปลี่ยนแปลงจากแบบใน md ทั้งหมด],
 ) <tbl-changes>
+]
 
-ส่วนที่คงไว้ตาม md ได้แก่ กล้องเงย +15° บนแท่นสูง 28 cm, HC-SR04 บนยอดแท่นพร้อม divider 1 kΩ/1.8 kΩ, MediaPipe EAR + `solvePnP` head pitch + calibration 5 วินาที, YOLOv8n NCNN `imgsz=320`, การครอปและเบลอหน้าก่อนส่ง Gemini, FastAPI + SQLite + InfluxDB v2 และ Flux ที่ใส่ `toFloat()` ก่อน `union()`
+ส่วนที่คงไว้ตาม md ได้แก่ กล้องเงย +15° บนแท่นสูง 28 cm, HC-SR04 บนยอดแท่นพร้อม divider ที่ขา Echo (ค่าตัวต้านทานเปลี่ยนตาม X13), MediaPipe EAR + `solvePnP` head pitch + calibration 5 วินาที, YOLO NCNN `imgsz=320` (รุ่นของโมเดลเปลี่ยนตาม X12), การครอปและเบลอหน้าก่อนส่ง Gemini, FastAPI + SQLite + InfluxDB v2 และ Flux ที่ใส่ `toFloat()` ก่อน `union()`
 
 // ============================================================
 = อุปกรณ์: มีแล้ว และต้องซื้อ
@@ -179,7 +185,7 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 ]
 
 - *MCU-03 ESP32-S3-N16R8*: อ่าน `MPU6050` (การเอนพนักเก้าอี้และการขยับตัว), `KY-018` (แสง), `KY-003` (แท่นมือถือ) และคุม `KY-019` relay ของพัดลม ใช้ไฟ USB 5 V
-- *MCU-01 Raspberry Pi 5*: รันกล้อง MediaPipe และ YOLOv8n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
+- *MCU-01 Raspberry Pi 5*: รันกล้อง MediaPipe และ YOLO11n อ่าน `HC-SR04` (ระยะนั่ง) และ `KY-001` (อุณหภูมิ)
 - *โน้ตบุ๊ก*: Mosquitto, FastAPI backend (fusion + SQLite), InfluxDB v2 และ web dashboard ทั้งหมดอยู่บน phone hotspot 2.4 GHz เพราะ ESP32 ใช้ได้แค่ 2.4 GHz
 
 // ============================================================
@@ -200,7 +206,7 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
     [`KY-018`], [ESP32], [AO `GPIO4` (ADC1), 3.3 V], [12-bit],
     [`KY-003`], [ESP32], [S `GPIO18`, 3.3 V], [active-LOW, debounce 300 ms],
     [`KY-019`], [ESP32], [S `GPIO5`, VCC/GND จากหัวชาร์จ 5 V/2 A], [GND ร่วมกับ ESP32, พัดลมผ่าน COM–NO],
-    [`HC-SR04`], [RPi], [5 V pin 2, Trig `BCM23`, Echo `BCM24`], [Echo ผ่าน 1 kΩ อนุกรม + 1.8 kΩ ลง GND],
+    [`HC-SR04`], [RPi], [5 V pin 2, Trig `BCM23`, Echo `BCM24`], [Echo ผ่าน 1 kΩ อนุกรม + 1 kΩ กับ 220 Ω อนุกรมกันลง GND],
     [`KY-001`], [RPi], [DQ `BCM4`, 3.3 V], [`dtoverlay=w1-gpio-pi5,gpiopin=4`],
     [`CAM-01`], [RPi], [USB (หรือ CSI)], [640×480, เงย +15°],
   ),
@@ -211,9 +217,9 @@ xlsx บรรยายแบบระบบรุ่นก่อน md v2 ส�
 
 *แรงดันขา Echo*: HC-SR04 ส่ง Echo ที่ 5 V แต่ GPIO ของ RPi ทนได้ 3.3 V divider ให้แรงดัน
 
-$ V_"out" = 5 "V" times (1.8 "k"Omega) / (1 "k"Omega + 1.8 "k"Omega) = 3.21 "V" $
+$ V_"out" = 5 "V" times (1.22 "k"Omega) / (1 "k"Omega + 1.22 "k"Omega) = 2.75 "V" $
 
-ขั้น H6 ในแผนบังคับให้วัดค่านี้ด้วยมัลติมิเตอร์ก่อนต่อเข้า `BCM24`
+ทีมไม่มีตัวต้านทาน 1.8 kΩ จึงใช้ 1 kΩ + 220 Ω = 1.22 kΩ แทน (X13) และไม่มีมัลติมิเตอร์ ขั้น H6 จึงตรวจแถบสีตัวต้านทานด้วยตาก่อนต่อเข้า `BCM24` ระยะที่อ่านได้ถูกต้องในขั้น H6 ยืนยันว่า RPi ยังอ่าน 2.75 V เป็น high
 
 *อุณหภูมิจาก `KY-001`*: เปิด `dtoverlay=w1-gpio-pi5,gpiopin=4` ใน `/boot/firmware/config.txt` แล้วอ่าน `/sys/bus/w1/devices/28-*/temperature` (หน่วย m°C) ทุก 3 s ใน thread แยก kernel driver จัดการ timing เอง จึงไม่เกิด checksum error แบบ DHT11 ตอน CPU ทำงานหนัก ควรวาง sensor ห่างจาก RPi และพัดลม
 
@@ -359,7 +365,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
     [H3], [`KY-018` บน `GPIO4`], [ปิดมือ vs เปิดโคมไฟ ต่างกัน > 1000 counts],
     [H4], [`KY-003` + แม่เหล็ก + แท่นมือถือ], [วาง/ยก 20 รอบ ได้ transition ครบ 40 ครั้ง ไม่สั่น],
     [H5 #buy], [`KY-019` + ไฟพัดลมแยก], [HIGH พัดลมหมุน LOW หยุด; toggle 50 ครั้ง ESP32 ไม่ reset (fallback: relay คลิก + LED)],
-    [H6 ‡], [`HC-SR04` + divider], [วัด divider ≤ 3.3 V ก่อนต่อ; 30/60/100 cm คลาดไม่เกิน ±3 cm; ไม่มีเป้า 1000 ครั้งไม่ค้าง],
+    [H6 ‡], [`HC-SR04` + divider], [ตรวจ divider ด้วยตาก่อนต่อ; 15/30/60/80 cm คลาดไม่เกิน ±3 cm; ไม่มีเป้า 1000 ครั้งไม่ค้าง],
     [H7 ‡], [`KY-001` ผ่าน `w1-gpio`], [มี `/sys/bus/w1/devices/28-*`; ต่างจากเทอร์โมมิเตอร์ ≤ 1 °C],
     [H8], [กล้อง 640×480], [OpenCV ได้ ≥ 25 fps (ยังไม่ inference)],
     [H9 #buy], [ฐาน แท่น 28 cm กล้อง +15°], [นั่งพร้อมเปิดโน้ตบุ๊ก `dist_cm` < 90; เก้าอี้ว่าง > 90; หน้าอยู่ในเฟรม (fallback: กระดาษลูกฟูก)],
@@ -372,7 +378,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
     [*ขั้น*], [*ทำอะไร*], [*เกณฑ์ผ่าน*],
     [C1], [MediaPipe EAR บน RPi], [≥ 12 fps ตอน YOLO ปิด; EAR ลืมตา − หลับตา ≥ 0.08],
     [C2], [head pitch, calibration 5 s, PERCLOS], [คลิปหลับตา / ก้มอ่าน / มองตรง ได้ `drowsy_int` = 1 / 0 / 0],
-    [C3], [YOLOv8n NCNN เปิดตามแท่นมือถือ], [ถือมือถือ conf > 0.60 ใน ≥ 8/10 เฟรม; บันทึก fps ทั้งสองสถานะ],
+    [C3], [YOLO11n NCNN เปิดตามแท่นมือถือ], [ถือมือถือ conf > 0.60 ใน ≥ 8/10 เฟรม; บันทึก fps ทั้งสองสถานะ],
     [C4], [ครอป + เบลอหน้า], [20 ภาพที่บันทึก ตรวจไม่พบใบหน้าเลยทั้ง 20],
     [C5], [Gemini verify + session coach], [10/10 ตอบ JSON ตาม schema; p95 < 5 s; coach ได้ข้อความไทยไม่ว่าง],
   ),

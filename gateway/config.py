@@ -25,6 +25,10 @@ class Config:
     seated_max_cm: float = 90.0
     too_close_cm: float = 40.0
     hc_sr04_max_distance_m: float = 2.0
+    hc_sr04_echo_timeout_s: float = 0.030
+    hc_sr04_ping_gap_s: float = 0.060  # HC-SR04 measurement cycle, from one ping to the next
+    # At 25 °C. The room runs 25-31 °C, where sound is up to 1% faster, so a read is at most ~1 cm short at 100 cm.
+    speed_of_sound_m_s: float = 346.0
     camera_size: tuple[int, int] = (640, 480)
     # "picam" (Pi CSI camera, Camera Module 3 via picamera2), a webcam index ("0") or a video file path.
     # Default: picam on the Pi (aarch64), webcam 0 elsewhere.
@@ -35,8 +39,16 @@ class Config:
         "https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task"
     )
     face_model_md5: str = "b0e7274907a1644404fef66b28dd6d85"
-    yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", "yolov8n_ncnn_model")
-    yolo_imgsz: int = 320
+    # MediaPipe Tasks FaceDetector (C4): finds the faces to redact in a privacy crop, and runs the C4 check.
+    face_detector_path: str = os.getenv(
+        "FACE_DETECTOR_PATH", str(GATEWAY_DIR / "models" / "blaze_face_short_range.tflite"))
+    face_detector_url: str = (
+        "https://storage.googleapis.com/mediapipe-models/face_detector/blaze_face_short_range/float16/1/"
+        "blaze_face_short_range.tflite"
+    )
+    face_detector_md5: str = "a3dd6ec31725290770b97cec0cbf94c9"
+    # YOLO11n NCNN export (C3; plan §2 X13), made on the laptop with ultralytics and copied here (gitignored).
+    yolo_model_dir: str = os.getenv("YOLO_MODEL_DIR", str(GATEWAY_DIR / "models" / "yolo11n_ncnn_model"))
     yolo_phone_class: int = 67
     phone_conf_confirm: float = 0.60
     phone_conf_ambiguous: float = 0.30

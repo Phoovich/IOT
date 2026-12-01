@@ -82,3 +82,51 @@ def test_bool_becomes_int() -> None:
 def test_rejects(measurement: str, fields: dict, session: str, tags: dict | None, match: str) -> None:
     with pytest.raises(ValueError, match=match):
         to_point(measurement, fields, session, tags)
+
+
+# ---------------------------------------------------------------- /api/history (M7)
+
+from datetime import UTC, datetime  # noqa: E402
+from types import SimpleNamespace  # noqa: E402
+
+from app.influx_io import HISTORY_FIELDS, HISTORY_WINDOWS, history_flux, parse_history  # noqa: E402
+
+
+def test_history_fields_are_the_d2_chart_series() -> None:
+    assert sorted(HISTORY_FIELDS) == sorted(["perclos", "head_pitch_deg", "temp_c", "dist_delta_cm",
+                                             "fan_on_int", "phone_distraction_int", "slouch_int"])
+    assert HISTORY_WINDOWS == {"1h": "1m", "24h": "10m", "7d": "1h"}
+
+
+@pytest.mark.parametrize("window", ["1h", "24h", "7d"])
+def test_history_flux(window: str) -> None:
+    flux = history_flux(window, bucket="b")
+    assert f"range(start: -{window})" in flux and "session_id" not in flux
+    assert f"aggregateWindow(every: {HISTORY_WINDOWS[window]}, fn: mean" in flux
+    assert f"aggregateWindow(every: {HISTORY_WINDOWS[window]}, fn: max" in flux
+    events = flux.split("events = ")[1]
+    assert events.index("fn: max") < events.index("toFloat()") < flux.index("union(")  # §1.5 type rule
+    for field in HISTORY_FIELDS:
+        assert f'r._field == "{field}"' in flux
+
+
+def test_history_flux_session_filter_and_validation() -> None:
+    assert 'r.session_id == "seed"' in history_flux("1h", "seed", bucket="b")
+    for bad in ('x" or true or "', "a b", "", "x" * 65):
+        with pytest.raises(ValueError):
+            history_flux("1h", bad)
+    with pytest.raises(ValueError):
+        history_flux("2h")
+
+
+def test_parse_history() -> None:
+    def rec(field: str, minute: int, value: float | None) -> SimpleNamespace:
+        t = datetime(2026, 11, 30, 10, minute, tzinfo=UTC)
+        return SimpleNamespace(get_field=lambda: field, get_value=lambda: value, get_time=lambda: t)
+
+    series = parse_history([rec("perclos", 2, 0.3), rec("perclos", 1, 0.2), rec("fan_on_int", 1, 1.0),
+                            rec("perclos", 3, None), rec("not_a_field", 1, 5.0)])
+    assert set(series) == set(HISTORY_FIELDS)
+    assert series["perclos"] == [{"t": "2026-11-30T10:01:00Z", "v": 0.2}, {"t": "2026-11-30T10:02:00Z", "v": 0.3}]
+    assert series["fan_on_int"] == [{"t": "2026-11-30T10:01:00Z", "v": 1.0}]
+    assert series["slouch_int"] == []

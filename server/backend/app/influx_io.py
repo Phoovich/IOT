@@ -2,6 +2,7 @@
 
 import logging
 import math
+import re
 import threading
 import time
 from typing import Any
@@ -122,5 +123,75 @@ def close_default_writer() -> None:
             _default = None
 
 
-def query_history(session_id: str, window: str) -> list[dict]:
-    raise NotImplementedError("M7")
+# /api/history (M7, for D2): window → aggregateWindow period, about 60-170 points per series.
+HISTORY_WINDOWS = {"1h": "1m", "24h": "10m", "7d": "1h"}
+# Chart A: perclos + temp_c with fan/phone bands. Chart B: dist_delta_cm + head_pitch_deg with the slouch band.
+HISTORY_MEAN = {"vision_state": ("perclos", "head_pitch_deg"), "desk_env": ("temp_c",),
+                "posture_state": ("dist_delta_cm",)}
+HISTORY_MAX = {"actuator_events": ("fan_on_int", "phone_distraction_int"), "posture_state": ("slouch_int",)}
+HISTORY_FIELDS = [f for group in (HISTORY_MEAN, HISTORY_MAX) for fields in group.values() for f in fields]
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_.-]{1,64}$")
+
+
+def _field_filter(spec: dict[str, tuple[str, ...]]) -> str:
+    parts = []
+    for measurement, fields in spec.items():
+        any_field = " or ".join(f'r._field == "{f}"' for f in fields)
+        parts.append(f'(r._measurement == "{measurement}" and ({any_field}))')
+    return " or\n      ".join(parts)
+
+
+def history_flux(window: str, session_id: str | None = None, bucket: str = "") -> str:
+    """The md Flux query shape: mean for values, max + toFloat() for the _int events, then union (§1.5)."""
+    if window not in HISTORY_WINDOWS:
+        raise ValueError(f"window must be one of {sorted(HISTORY_WINDOWS)}")
+    if session_id is not None and not SESSION_ID_RE.match(session_id):
+        raise ValueError("session_id may only hold letters, digits, '_', '.', '-'")
+    every = HISTORY_WINDOWS[window]
+    session = f'\n  |> filter(fn: (r) => r.session_id == "{session_id}")' if session_id else ""
+    return f"""base = from(bucket: "{bucket or SETTINGS.influx_bucket}")
+  |> range(start: -{window}){session}
+
+metrics = base
+  |> filter(fn: (r) =>
+      {_field_filter(HISTORY_MEAN)})
+  |> group(columns: ["_measurement", "_field"])
+  |> aggregateWindow(every: {every}, fn: mean, createEmpty: false)
+
+events = base
+  |> filter(fn: (r) =>
+      {_field_filter(HISTORY_MAX)})
+  |> group(columns: ["_measurement", "_field"])
+  |> aggregateWindow(every: {every}, fn: max, createEmpty: false)
+  |> toFloat()
+
+union(tables: [metrics, events])
+  |> sort(columns: ["_time"])
+  |> yield(name: "history")
+"""
+
+
+def parse_history(records: Any) -> dict[str, list[dict[str, Any]]]:
+    """Flux records → {field: [{"t": ISO-8601 UTC, "v": float}, ...]} with every HISTORY_FIELDS key present."""
+    series: dict[str, list[dict[str, Any]]] = {f: [] for f in HISTORY_FIELDS}
+    for rec in records:
+        field, value = rec.get_field(), rec.get_value()
+        if field in series and value is not None:
+            series[field].append({"t": rec.get_time().strftime("%Y-%m-%dT%H:%M:%SZ"), "v": float(value)})
+    for points in series.values():
+        points.sort(key=lambda p: p["t"])
+    return series
+
+
+def query_history(session_id: str | None, window: str) -> dict[str, Any]:
+    """/api/history body. Raises ValueError on a bad window/session_id; InfluxDB errors propagate."""
+    flux = history_flux(window, session_id)
+    with InfluxDBClient(url=SETTINGS.influx_url, token=SETTINGS.influx_token, org=SETTINGS.influx_org,
+                        timeout=10_000) as client:
+        tables = client.query_api().query(flux)
+    return {
+        "window": window,
+        "every": HISTORY_WINDOWS[window],
+        "session_id": session_id,
+        "series": parse_history(rec for table in tables for rec in table.records),
+    }

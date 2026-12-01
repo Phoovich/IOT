@@ -28,12 +28,12 @@ flowchart LR
     R23["BCM23"]
     R24["BCM24"]
     R4["BCM4 1-Wire"]
-    RU["USB"]
+    RU["CSI"]
   end
   US["HC-SR04<br/>VCC, Trig, Echo"]
-  DIV["Echo divider<br/>1 kΩ series, 1.8 kΩ to GND<br/>= 3.21 V"]
+  DIV["Echo divider<br/>1 kΩ series, 1 kΩ + 220 Ω to GND<br/>= 2.75 V"]
   DS["KY-001 DS18B20<br/>DQ, 3.3V"]
-  CAM["USB webcam"]
+  CAM["Pi Camera Module 3"]
   R5 --> US
   R23 -- "Trig" --> US
   US -- "Echo 5V" --> DIV

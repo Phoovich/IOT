@@ -10,7 +10,7 @@ Smart study desk for 2110575 IoT Systems and Digital Solutions (2026/1). It dete
 | folder | runs on | stack |
 |---|---|---|
 | `firmware/` | ESP32-S3-N16R8 | PlatformIO, Arduino |
-| `gateway/` | Raspberry Pi 5 (`ssh cedt-pi`) | Python 3.13, MediaPipe, YOLOv8n NCNN |
+| `gateway/` | Raspberry Pi 5 (`ssh cedt-pi`) | Python 3.13, MediaPipe, YOLO11n NCNN |
 | `server/` | laptop (Docker) | Mosquitto, FastAPI, InfluxDB v2, SQLite |
 | `server/web/` | browser | HTML, Tailwind, Chart.js |
 | `eval/` | laptop | Python, scikit-learn |
