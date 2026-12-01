@@ -71,7 +71,7 @@ Film each bench and live check on 1 Dec as it passes, with the reading in the sa
 | H4 | Dock and lift the phone twice over the KY-003, with `docked=1` and `docked=0` on the serial monitor | 4, 10 |
 | H5 | Film the fan and the relay LED as GPIO5 goes HIGH and LOW, then a few seconds of the 1 Hz toggle run | 7 |
 | H6 | Film the multimeter on the divider node (expect 3.21 V), then targets at 30, 60, and 100 cm with their readings | 5 |
-| H7 | Run `ls /sys/bus/w1/devices/28-*`, then film `temp_c` beside the reference thermometer | 5 |
+| H7 | Run `ls /sys/bus/w1/devices/28-*`. Then run `python sensors.py temp --reads 5` from `gateway/` and hold the sensor between two fingers, so the film shows `temp_c` climb | 5 |
 | M2 | Keep MQTT Explorer in frame while `tools/mqtt_rate.py desk/node/posture_light 60` runs, then unplug the ESP32 until `desk/node/status` reads `offline` | 12, 13 |
 | M3 | Keep MQTT Explorer in frame as the phone leaves the dock (`desk/node/dock` 0, then `yolo_active_int` 1), then reboot the Pi and film until the service publishes again | 10, 12 |
 | M5 fan off | With the fan on, film three clips: stand up (off within 2 s), run `docker compose stop backend` (off within 15 s), and unplug the Pi (off within 25 s) | 8, 19 |

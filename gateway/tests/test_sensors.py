@@ -321,3 +321,56 @@ def test_cli_temp_prints_each_reading_and_fails_on_a_miss(monkeypatch, capsys, t
     (tmp_path / "28-0316a2795c1f" / "temperature").unlink()
     assert sensors.main(["temp", "--reads", "1"]) == 2
     assert "temp_c=none" in capsys.readouterr().out
+
+
+@pytest.fixture
+def temp_fps_rig(monkeypatch, tmp_path):
+    """A DS18B20 in a fake w1 tree, a fake camera stack, and a clock the fake frames advance.
+
+    Returns a setter for the fps the camera gives while main.py's poll thread ("temp") is alive.
+    """
+    import vision
+
+    pattern = fake_w1(tmp_path, "24812")
+    real = sensors.TemperatureReader
+    monkeypatch.setattr(sensors, "TemperatureReader", lambda: real(pattern))
+    clock = [0.0]
+    monkeypatch.setattr(sensors, "time", type("FakeTime", (), {"monotonic": staticmethod(lambda: clock[0])}))
+    fps_when_polling = [30.0]
+
+    def fake_frames(cap, live):
+        while True:
+            polling = any(t.name == "temp" for t in threading.enumerate())
+            clock[0] += 1 / (fps_when_polling[0] if polling else 30.0)
+            yield None, 0
+
+    class FakePipeline:
+        def process(self, frame, ts_ms):
+            return None, frame
+
+        def close(self) -> None:
+            pass
+
+    monkeypatch.setattr(vision, "VisionPipeline", FakePipeline)
+    monkeypatch.setattr(vision, "open_source", lambda source: type("Cap", (), {"release": lambda self: None})())
+    monkeypatch.setattr(vision, "frames", fake_frames)
+    return lambda fps: fps_when_polling.__setitem__(0, fps)
+
+
+@pytest.mark.parametrize("fps_on,code,verdict", [(30.0, 0, "PASS"), (29.2, 0, "PASS"), (28.0, 2, "FAIL")])
+def test_cli_temp_fps_compares_fps_with_the_poll_thread_off_and_on(temp_fps_rig, capsys, fps_on: float, code: int,
+                                                                    verdict: str) -> None:
+    temp_fps_rig(fps_on)
+    assert sensors.main(["temp-fps", "--seconds", "60", "--window", "15", "--source", "0"]) == code
+    out = capsys.readouterr().out
+    assert out.count("window warm-up") == 1 and out.count("window off") == 2 and out.count("window on") == 2
+    last = out.strip().splitlines()[-1]
+    assert "windows=2 off+2 on fps_off=30.00" in last and f"fps_on={fps_on:.2f}" in last and f"-> {verdict}" in last
+    assert not any(t.name == "temp" for t in threading.enumerate())  # every poll thread was joined
+
+
+def test_cli_temp_fps_cannot_run_without_a_reading(monkeypatch, capsys, tmp_path) -> None:
+    real = sensors.TemperatureReader
+    monkeypatch.setattr(sensors, "TemperatureReader", lambda: real(fake_w1(tmp_path, None)))
+    assert sensors.main(["temp-fps"]) == 1
+    assert "dtoverlay=w1-gpio-pi5,gpiopin=4" in capsys.readouterr().err
