@@ -4,9 +4,9 @@ flowchart TD
   C["RPi เปิด YOLO11n NCNN<br/>imgsz 320, class 67"]
   D{"phone_conf"}
   E["ยืนยันใช้มือถือทันที"]
-  F["ครอป bbox +15%<br/>เบลอใบหน้าจาก MediaPipe"]
+  F["ครอป bbox +15%<br/>ถมสีทึบใบหน้าจาก MediaPipe"]
   G["POST /api/verify-phone"]
-  H["Gemini 2.5 Flash<br/>JSON, timeout 5 s"]
+  H["gemini-3.6-flash<br/>JSON, timeout 5 s"]
   I["publish desk/ai/verify"]
   J["PHONE_PAUSED<br/>เขียน actuator_events ลง InfluxDB"]
   K["ไม่นับเป็นมือถือ"]

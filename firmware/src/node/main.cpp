@@ -1,11 +1,12 @@
 #include <Arduino.h>
-#include <ArduinoJson.h>
 #include <PubSubClient.h>
 #include <WiFi.h>
 
 #include "config.h"
+#include "debounce.h"
 #include "fan_guard.h"
 #include "mpu.h"
+#include "node_link.h"
 #include "posture.h"
 #include "topics.h"
 
@@ -17,62 +18,92 @@
 
 WiFiClient wifi;
 PubSubClient mqtt(wifi);
-
-struct LinkState {
-  bool cmd_on = false;
-  uint32_t cmd_at_ms = 0;
-  bool seated = false;
-  uint32_t seated_at_ms = 0;
-  bool gw_online = false;
-};
 LinkState link_state;
 
 PostureWindow posture;
-uint32_t i2c_errors = 0;
 uint32_t ldr_sum = 0;
 uint16_t ldr_count = 0;
+uint32_t i2c_errors = 0;
 uint32_t last_sample_ms = 0;
 uint32_t last_report_ms = 0;
+uint32_t last_mqtt_attempt_ms = 0;
 
-static void sample_window(uint32_t now) {
-  if (now - last_sample_ms < SAMPLE_PERIOD_MS) return;
+Debouncer hall(true, HALL_DEBOUNCE_MS);
+
+static bool phone_docked() { return hall.level() == HALL_DOCKED_LEVEL; }
+
+static void sample_sensors(uint32_t now) {
+  if (now - last_sample_ms < MPU_SAMPLE_PERIOD_MS) return;
   last_sample_ms = now;
-  ldr_sum += analogRead(PIN_LDR);
-  ldr_count++;
   const MpuSample s = mpu_read();
   if (s.ok) {
     posture.add(s.ax_g, s.ay_g, s.az_g);
   } else {
     i2c_errors++;
   }
+  ldr_sum += analogRead(PIN_LDR);
+  ldr_count++;
 }
 
-// H2/H3 serial report; M2 replaces the prints with the TOPIC_POSTURE_LIGHT publish
 static void report_window(uint32_t now) {
   if (now - last_report_ms < PUBLISH_PERIOD_MS) return;
   last_report_ms = now;
-  Serial.printf("mpu tilt=%.2f rms=%.4f n=%u err=%lu\n", posture.mean_tilt_deg(), posture.motion_rms(),
-                posture.count(), static_cast<unsigned long>(i2c_errors));
+  const uint16_t ldr_raw = ldr_count ? ldr_sum / ldr_count : 0;
+  const int light = light_ok(ldr_raw) ? 1 : 0;
+  Serial.printf("mpu tilt=%.2f rms=%.4f n=%u err=%lu ldr_raw=%u light_ok=%d wifi=%d mqtt=%d\n",
+                posture.mean_tilt_deg(), posture.motion_rms(), posture.count(),
+                static_cast<unsigned long>(i2c_errors), ldr_raw, light, WiFi.isConnected(), mqtt.connected());
+  if (posture.count() && mqtt.connected()) {
+    char payload[128];
+    snprintf(payload, sizeof(payload),
+             "{\"chair_tilt_deg\":%.2f,\"motion_rms\":%.4f,\"ldr_raw\":%u,\"light_ok_int\":%d}",
+             posture.mean_tilt_deg(), posture.motion_rms(), ldr_raw, light);
+    mqtt.publish(TOPIC_POSTURE_LIGHT, payload);
+  }
   posture.reset();
-  const uint16_t ldr_raw = ldr_sum / ldr_count;  // sample_window runs first, so ldr_count >= 1
-  Serial.printf("ldr raw=%u ok=%d n=%u\n", ldr_raw, ldr_raw >= LIGHT_OK_MIN, ldr_count);
   ldr_sum = 0;
   ldr_count = 0;
 }
 
-static void on_message(char* topic, byte* payload, unsigned int len) {
-  // TODO(M2): parse TOPIC_FAN_CMD, TOPIC_DESK_ENV, TOPIC_GW_STATUS into link_state
+static void publish_dock() {
+  mqtt.publish(TOPIC_DOCK, phone_docked() ? "{\"phone_docked_int\":1}" : "{\"phone_docked_int\":0}", true);
 }
 
-static void ensure_connected() {
-  // TODO(M2): WiFi + MQTT connect with LWT TOPIC_NODE_STATUS "offline" (QoS 1, retained),
-  // publish "online", subscribe TOPIC_FAN_CMD, TOPIC_DESK_ENV, TOPIC_GW_STATUS
+static void sample_dock(uint32_t now) {
+  if (!hall.level_changed(digitalRead(PIN_HALL) == HIGH, now)) return;
+  Serial.printf("docked=%d\n", phone_docked() ? 1 : 0);
+  if (mqtt.connected()) publish_dock();
+}
+
+static void on_message(char* topic, byte* payload, unsigned int len) {
+  link_apply(link_state, topic, payload, len, millis());
+}
+
+static void connect_mqtt() {
+  digitalWrite(PIN_RELAY, LOW);
+  if (!mqtt.connect(MQTT_CLIENT_ID, TOPIC_NODE_STATUS, 1, true, "offline")) {
+    Serial.printf("mqtt connect failed state=%d\n", mqtt.state());
+    return;
+  }
+  mqtt.publish(TOPIC_NODE_STATUS, "online", true);
+  mqtt.subscribe(TOPIC_FAN_CMD, 1);
+  mqtt.subscribe(TOPIC_DESK_ENV, 1);
+  mqtt.subscribe(TOPIC_GW_STATUS, 1);
+  publish_dock();
+  Serial.println("mqtt connected");
+}
+
+static void maintain_mqtt(uint32_t now) {
+  if (mqtt.connected() || !WiFi.isConnected()) return;
+  if (now - last_mqtt_attempt_ms < MQTT_RETRY_MS) return;
+  last_mqtt_attempt_ms = now;
+  connect_mqtt();
 }
 
 static void apply_fan_guard() {
   const uint32_t now = millis();
   FanGuardInput in{link_state.cmd_on, now - link_state.cmd_at_ms, link_state.seated,
-                   now - link_state.seated_at_ms, link_state.gw_online, mqtt.connected()};
+                   now - link_state.seated_at_ms, !link_state.gw_reported_offline, mqtt.connected()};
   digitalWrite(PIN_RELAY, fan_guard_allows(in) ? HIGH : LOW);
 }
 
@@ -80,23 +111,29 @@ void setup() {
   Serial.begin(115200);
   pinMode(PIN_RELAY, OUTPUT);
   digitalWrite(PIN_RELAY, LOW);
-  pinMode(PIN_HALL, INPUT);
+  pinMode(PIN_HALL, INPUT_PULLUP);
+  hall = Debouncer(digitalRead(PIN_HALL) == HIGH, HALL_DEBOUNCE_MS);
   analogReadResolution(12);
   if (!mpu_begin()) {
     Serial.println("mpu begin failed");
   }
+  WiFi.mode(WIFI_STA);
+  WiFi.setAutoReconnect(true);
+  WiFi.begin(WIFI_SSID, WIFI_PASS);
+  wifi.setTimeout(MQTT_SOCKET_TIMEOUT_S);
   mqtt.setServer(MQTT_HOST, MQTT_PORT);
   mqtt.setKeepAlive(MQTT_KEEPALIVE_S);
+  mqtt.setSocketTimeout(MQTT_SOCKET_TIMEOUT_S);
   mqtt.setBufferSize(MQTT_BUFFER_BYTES);
   mqtt.setCallback(on_message);
 }
 
 void loop() {
-  ensure_connected();
+  apply_fan_guard();
+  maintain_mqtt(millis());
   mqtt.loop();
   const uint32_t now = millis();
-  sample_window(now);
+  sample_sensors(now);
   report_window(now);
-  // TODO(H4, M2): sample Hall; publish TOPIC_POSTURE_LIGHT and TOPIC_DOCK
-  apply_fan_guard();
+  sample_dock(now);
 }
