@@ -301,7 +301,7 @@ relay ย้ายมาอยู่บน ESP32 (X3) การตัดพั�
     [Server], [Docker Compose: `eclipse-mosquitto:2`, `influxdb:2.7`, backend Python 3.12], [ตาม md],
     [Backend], [`fastapi`, `uvicorn`, `paho-mqtt`, `influxdb-client`, `google-genai`, `pydantic` v2, `sqlite3`, `pytest`], [pydantic ตรวจรูปแบบ payload ที่ขอบระบบจุดเดียว],
     [Dashboard], [HTML + Tailwind CDN + Chart.js 4 + `chartjs-plugin-annotation`], [ไม่มี build step; plugin วาดแถบช่วงพัดลม/มือถือ/หลังค่อม],
-    [AI], [Gemini `gemini-2.5-flash` + `response_schema`], [ตาม md; เช็กใน AI Studio วันแรกว่ายังให้บริการ],
+    [AI], [Gemini `gemini-3.6-flash` + `response_schema`], [md เลือก `gemini-2.5-flash` แต่ API ตอบ 404 ในขั้น C5],
     [Eval / video], [`uv`, `pandas`, `scikit-learn`, MQTT Explorer, OBS Studio], [รันสคริปต์ประเมินได้โดยไม่ต้องตั้ง environment ถาวร],
   ),
   caption: [Tech stack],
