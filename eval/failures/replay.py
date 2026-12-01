@@ -29,7 +29,7 @@ def replay(clip: Path, yolo: bool) -> str:
     try:
         fps = cap.get(cv2.CAP_PROP_FPS) or 15.0
         for frame, ts_ms in frames(cap, live=False):
-            state, annotated = pipe.process(frame, ts_ms)
+            state, annotated = pipe.process(frame, ts_ms, now=ts_ms / 1000)  # fps from video time, not replay speed
             if writer is None:
                 h, w = annotated.shape[:2]
                 writer = cv2.VideoWriter(str(mp4_path), cv2.VideoWriter_fourcc(*"mp4v"), fps, (w, h))
