@@ -195,3 +195,59 @@ def query_history(session_id: str | None, window: str) -> dict[str, Any]:
         "session_id": session_id,
         "series": parse_history(rec for table in tables for rec in table.records),
     }
+
+
+# End Session (D3): the C5 SessionStats of one session, aggregated in InfluxDB.
+SESSION_STATS_FLUX = """base = from(bucket: "{bucket}")
+  |> range(start: -30d)
+  |> filter(fn: (r) => r.session_id == "{session}")
+pick = (m, f) => base |> filter(fn: (r) => r._measurement == m and r._field == f)
+
+pick(m: "posture_state", f: "slouch_int") |> toFloat() |> mean() |> yield(name: "slouch")
+pick(m: "posture_light", f: "motion_rms") |> mean() |> yield(name: "motion")
+pick(m: "desk_env", f: "temp_c") |> mean() |> yield(name: "temp")
+pick(m: "vision_state", f: "drowsy_int") |> difference() |> filter(fn: (r) => r._value == 1) |> count()
+  |> yield(name: "drowsy_rises")
+pick(m: "vision_state", f: "drowsy_int") |> first() |> yield(name: "drowsy_first")
+readings = base |> filter(fn: (r) =>
+  r._measurement == "desk_env" or r._measurement == "vision_state" or r._measurement == "posture_light")
+readings |> first() |> keep(columns: ["_time"]) |> yield(name: "first")
+readings |> last() |> keep(columns: ["_time"]) |> yield(name: "last")
+"""
+
+
+def session_stats_from(records: Any) -> dict[str, Any]:
+    """Flux records (with values["result"] = the yield name) → the C5 SessionStats dict.
+
+    duration_min spans the first to the last device reading; drowsy_count counts drowsy_int 0 → 1 edges (plus one
+    if the session starts drowsy); slouch_pct is the share of posture_state ticks with slouch_int 1.
+    """
+    values: dict[str, Any] = {}
+    firsts, lasts = [], []
+    for rec in records:
+        name = rec.values.get("result")
+        if name == "first":
+            firsts.append(rec.values["_time"])
+        elif name == "last":
+            lasts.append(rec.values["_time"])
+        elif name not in values:
+            values[name] = rec.values.get("_value")
+    duration = (max(lasts) - min(firsts)).total_seconds() / 60 if firsts and lasts else 0.0
+    slouch, motion, temp = values.get("slouch"), values.get("motion"), values.get("temp")
+    return {
+        "duration_min": round(max(0.0, duration), 1),
+        "drowsy_count": int(values.get("drowsy_rises") or 0) + int(values.get("drowsy_first") == 1),
+        "slouch_pct": round(slouch * 100, 1) if slouch is not None else 0.0,
+        "mean_motion_rms": round(motion, 4) if motion is not None else 0.0,
+        "mean_temp_c": round(temp, 2) if temp is not None else None,
+    }
+
+
+def session_stats(session_id: str) -> dict[str, Any]:
+    if not SESSION_ID_RE.match(session_id):
+        raise ValueError("bad session_id")
+    flux = SESSION_STATS_FLUX.format(bucket=SETTINGS.influx_bucket, session=session_id)
+    with InfluxDBClient(url=SETTINGS.influx_url, token=SETTINGS.influx_token, org=SETTINGS.influx_org,
+                        timeout=10_000) as client:
+        tables = client.query_api().query(flux)
+    return session_stats_from(rec for table in tables for rec in table.records)

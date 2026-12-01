@@ -67,7 +67,7 @@ def _get_client() -> genai.Client:
     return _client
 
 
-async def _generate(contents: Any, schema: type[M], client: Any, **config: Any) -> M:
+async def _generate(contents: Any, schema: type[M], client: Any, timeout_s: float | None = None, **config: Any) -> M:
     cfg = types.GenerateContentConfig(
         response_mime_type="application/json",
         response_schema=schema,
@@ -78,7 +78,7 @@ async def _generate(contents: Any, schema: type[M], client: Any, **config: Any) 
         (client or _get_client()).aio.models.generate_content(
             model=SETTINGS.gemini_model, contents=contents, config=cfg
         ),
-        timeout=SETTINGS.gemini_timeout_s,
+        timeout=timeout_s or SETTINGS.gemini_timeout_s,
     )
     return schema.model_validate_json(resp.text or "")
 
@@ -100,11 +100,11 @@ async def ai_verify(jpeg_bytes: bytes, client: Any = None) -> AiVerify:
     )
 
 
-async def coach(session_stats: dict | SessionStats, client: Any = None) -> CoachSummary:
-    """Turn end-of-session stats into a short Thai coaching summary."""
+async def coach(session_stats: dict | SessionStats, client: Any = None, timeout_s: float | None = None) -> CoachSummary:
+    """Turn end-of-session stats into a short Thai coaching summary. timeout_s overrides gemini_timeout_s (D3: 8 s)."""
     stats = SessionStats.model_validate(session_stats)
     prompt = f"Session stats (JSON):\n{stats.model_dump_json(indent=2)}"
-    summary = await _generate(prompt, CoachSummary, client, system_instruction=COACH_SYSTEM)
+    summary = await _generate(prompt, CoachSummary, client, timeout_s, system_instruction=COACH_SYSTEM)
     if not summary.coaching_summary.strip():
         raise ValueError("Gemini returned an empty coaching_summary")
     return summary

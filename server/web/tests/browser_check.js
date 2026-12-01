@@ -63,7 +63,11 @@ const READ = `(() => {
     greyed: document.getElementById("realtime")?.classList.contains("opacity-40"),
     hist: t("history-status"), histErr: document.getElementById("history-error")?.classList.contains("hidden") === false
       ? t("history-error-text") : "", histWin: window.focusdesk?.history?.window,
-    histCounts: window.focusdesk?.history?.view?.counts ?? null, ...cards });
+    histCounts: window.focusdesk?.history?.view?.counts ?? null,
+    calib: t("calib-status"), baseline: t("baseline-state"), baselineValues: t("baseline-values"),
+    coach: [t("coach-title"), t("coach-text"), t("coach-note")].filter(Boolean).join(" | "),
+    retry: document.getElementById("coach-retry")?.classList.contains("hidden") ? "" :
+      (document.getElementById("coach-retry").disabled ? "[disabled] " : "") + t("coach-retry"), ...cards });
 })()`;
 
 await cdp("Page.enable");
@@ -81,7 +85,8 @@ for (let s = 1; s <= seconds; s++) {
   const v = r.result?.value ? JSON.parse(r.result.value) : { error: JSON.stringify(r) };
   samples.push({ t: s, at: new Date().toISOString(), ...v });
   console.log(`${new Date().toISOString().slice(11, 19)}Z t=${String(s).padStart(3)}s ${v.conn} | ${v.session} | ${v.pod} ${v.desk} | updates ${v.updates} | eyes ${v.eyes} | dock ${v.dock}` +
-    (v.hist !== undefined ? ` || history ${v.hist}${v.histErr ? ` ERROR: ${v.histErr}` : ""} counts ${JSON.stringify(v.histCounts)}` : ""));
+    (v.hist !== undefined ? ` || history ${v.hist}${v.histErr ? ` ERROR: ${v.histErr}` : ""} counts ${JSON.stringify(v.histCounts)}` : "") +
+    (v.coach !== undefined ? ` || calib ${v.calib || "-"} | baseline ${v.baseline} ${v.baselineValues} | coach ${v.coach}${v.retry ? ` | retry: ${v.retry}` : ""}` : ""));
   if (shots.includes(s)) {
     const shot = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     const file = join(out, `d1_t${String(s).padStart(3, "0")}s.png`);

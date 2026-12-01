@@ -138,6 +138,14 @@ class Fusion:
                 self.counts["baseline_store_failed"] += 1
                 log.exception("storing the %s baseline failed", source)
 
+    def clear_baseline(self) -> None:
+        """New session (End Session, D3): drop the baseline; the next 5 s upright or a Calibrate sets one."""
+        with self._lock:
+            self.baseline, self.slouch_int = None, None
+            self._calib.clear()
+            self._window.clear()
+        log.info("baseline cleared (new session)")
+
     def request_calibration(self) -> threading.Event:
         """Calibrate (/api/calibrate): collect a fresh CALIBRATE_S upright baseline with the same rule as the
         automatic one. The old baseline stays in use until the new one is complete. Returns an Event set when the

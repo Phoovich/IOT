@@ -1,4 +1,4 @@
-"""REST routes. M7: frames, verify-phone, history. M6: /calibrate, /state. /end-session is D3 (#25).
+"""REST routes. M7: frames, verify-phone, history. M6: /calibrate, /state. D3: /end-session.
 
 The live parts (FrameStore, PhoneVerifier, history query) are on app.state, set by main.lifespan; tests set fakes.
 """
@@ -12,8 +12,9 @@ import time
 from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
+from pydantic import BaseModel
 
-from . import influx_io, topics
+from . import coach, influx_io, mqtt_ingest, topics
 from .config import SETTINGS
 from .live import is_jpeg
 from .phone import VerifyError
@@ -110,9 +111,43 @@ def get_state(request: Request) -> dict[str, Any]:
     return _state_body(request)
 
 
+class EndSessionBody(BaseModel):
+    session_id: str | None = None
+
+
 @router.post("/end-session")
-def end_session() -> dict[str, str]:
-    raise HTTPException(501, "D3")
+async def end_session(request: Request, body: EndSessionBody | None = None) -> dict[str, Any]:
+    """End Session (D3): the current session's stats → Gemini coach; a new session starts (no baseline yet).
+
+    With {"session_id": <an already ended session>} nothing ends: the coach runs again for that session (the coach
+    card's Retry). Always 200 once the stats are read: either coaching_summary or coach_error {status, detail,
+    retry_after_s} (409 nothing to coach, 429 busy / quota, 502 bad reply, 503 no key, 504 slow).
+    """
+    store = _part(request, "store")
+    current = _part(request, "session_id")
+    target = (body.session_id if body and body.session_id else None) or current
+    if not influx_io.SESSION_ID_RE.match(target):
+        raise HTTPException(400, "session_id may only hold letters, digits, '_', '.', '-'")
+    stats_of = getattr(request.app.state, "session_stats", None) or influx_io.session_stats
+    try:
+        stats = await asyncio.to_thread(stats_of, target)
+    except Exception as exc:  # noqa: BLE001 - InfluxDB down: nothing ends, the card offers a retry
+        log.exception("session stats failed")
+        raise HTTPException(503, f"InfluxDB query failed: {type(exc).__name__}") from exc
+    ended = target == current
+    if ended:
+        new_id = mqtt_ingest.new_session_id()
+        if new_id == current:
+            new_id += "_2"
+        store.start_session(new_id)
+        request.app.state.session_id = new_id
+        fusion = getattr(request.app.state, "fusion", None)
+        if fusion is not None:
+            fusion.clear_baseline()
+        log.info("session %s ended (%s), new session %s", target, stats, new_id)
+    text, error = await coach.coach_text(stats, getattr(request.app.state, "gemini_client", None))
+    return {"session_id": target, "ended": ended, "new_session_id": request.app.state.session_id,
+            "stats": stats, "coaching_summary": text, "coach_error": error}
 
 
 @router.get("/history")
