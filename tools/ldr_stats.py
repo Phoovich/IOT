@@ -30,8 +30,9 @@ SETTLE_S = 1.5  # skip lines this long after Enter: the node's 1 s window that s
 class LineReader:
     """Drains the port on a background thread from open, so lines never queue up while a prompt waits.
 
-    reset_input_buffer() is not enough: on macOS, lines the node wrote while the host was not reading still
-    arrive after the reset (USB CDC buffering), so a phase would mix in readings from before Enter.
+    reset_input_buffer() is not enough: on the bench (macOS), a 10 s phase after a long prompt got 32 lines.
+    Lines the node wrote while the host was not reading still arrived after the reset, most likely from the
+    ESP32-side USB CDC queue, so a phase would mix in readings from before Enter.
     """
 
     def __init__(self, port: str) -> None:
@@ -53,6 +54,7 @@ class LineReader:
             except serial.SerialException:  # cable jostled, or another program (pio device monitor) opened the port
                 if self.stop.is_set():
                     return
+                buf = b""  # a fragment from before the drop must not splice into the next line
                 self.s.close()
                 time.sleep(1)
                 try:
