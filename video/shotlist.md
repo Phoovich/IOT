@@ -59,7 +59,7 @@ Show this card during rows 12 and 13. It states the purpose of each topic, as cr
 | C1 | `desk/fan/cmd` | backend | ESP32 | Fan on or off with its reason, on change and every 5 s |
 | C3 | `desk/vision/calibrate` | backend | Pi | Start a new 5 s calibration when the student presses **Calibrate** |
 
-Plan §1.3 also names C2 `desk/vision/light_gate`. No code publishes or reads it yet, so the card leaves it out, as the slides do. The backend checks the light itself before it turns the fan on.
+There is no C2: it was dropped (plan §2 X17). The backend checks the light itself before it turns the fan on.
 
 ## Film as you go
 

@@ -135,12 +135,9 @@ def main() -> None:
     def set_dock(docked: bool) -> None:
         pipe.phone_docked = docked
 
-    def set_light(ok: bool) -> None:
-        pipe.light_ok = ok
-
     shared, stop = Shared(), threading.Event()
     client = BackendClient().start()
-    mqtt = GatewayMqtt(set_dock, set_light, pipe.recalibrate)
+    mqtt = GatewayMqtt(set_dock, pipe.recalibrate)
     try:
         distance: DistanceReader | None = DistanceReader()
     except Exception:

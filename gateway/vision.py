@@ -611,7 +611,6 @@ class VisionPipeline:
         # The YOLO gate: YOLO runs only while this is False. M3 sets it from desk/node/dock (phone_docked_int);
         # until then the C3 check toggles it from the keyboard.
         self.phone_docked = True
-        self.light_ok = True
         self._face_mesh = face_mesh or FaceMesh(video=True)
         # Loaded on the first undocked frame unless given, so YOLO-off tools (C1, C2) never need the NCNN model.
         # Live callers (M3 main.py, like cmd_phone) should pass phone=PhoneDetector(): a missing model then fails
