@@ -4,8 +4,9 @@ Usage: python tools/ldr_stats.py [--seconds 10] [--port /dev/cu.usbmodem101]
 Reads the `ldr_raw=N` field of the node's once-a-second `mpu ... ldr_raw=N light_ok=N ...` line. Asks for each
 light condition in turn, captures that many seconds of lines, and prints their stats.
 Verdict: one line ending `-> PASS` / `-> FAIL` (exit 0 / 2). PASS when the lamp median beats the covered median
-by more than 1000 and every covered reading is below every room reading; only then it suggests LIGHT_OK_MIN
-(midpoint of the covered and room medians, so normal room light counts as light_ok=1).
+by more than 1000 and the lowest room reading beats the highest covered reading by at least 50; only then it
+suggests LIGHT_OK_MIN = (covered max + room min) // 2 + 1, so every covered reading is light_ok=0 and every room
+reading is light_ok=1.
 Error, no verdict: exit 1 when no port is found or no `ldr_raw=` line arrives in a phase.
 """
 
@@ -20,6 +21,7 @@ import serial
 
 LINE = re.compile(r"ldr_raw=(\d+)")
 MIN_DIFF = 1000
+MIN_GAP = 50  # room min - covered max, in ADC counts
 
 
 def open_port(port: str) -> serial.Serial:
@@ -79,21 +81,20 @@ def main() -> int:
     finally:
         s.close()
 
-    covered_med, room_med, lamp_med = (statistics.median(r) for r in (covered, room, lamp))
-    diff = lamp_med - covered_med
-    separated = max(covered) < min(room)
+    diff = statistics.median(lamp) - statistics.median(covered)
+    gap = min(room) - max(covered)
     if diff < 0:
         print("covered reads higher than lit: the divider runs backwards. "
               "Swap the module's + and - wires (KY-018 is an LDR + 10 kOhm divider) and rerun.")
-    elif not separated:
-        print(f"covered and room readings overlap (covered max {max(covered)} >= room min {min(room)}), "
-              "so no LIGHT_OK_MIN separates them; check the room phase was uncovered and rerun.")
-    verdict = "PASS" if diff > MIN_DIFF and separated else "FAIL"
+    elif gap < MIN_GAP:
+        print(f"room min {min(room)} - covered max {max(covered)} = {gap} is under {MIN_GAP}, "
+              "so no LIGHT_OK_MIN separates them safely; check the room phase was uncovered and rerun.")
+    verdict = "PASS" if diff > MIN_DIFF and gap >= MIN_GAP else "FAIL"
     if verdict == "PASS":
-        print(f"suggested LIGHT_OK_MIN = {round((covered_med + room_med) / 2)} "
-              "(midpoint of covered and room medians)")
-    print(f"H3 ldr: lamp median {lamp_med:g} - covered median {covered_med:g} = {diff:g} (want > {MIN_DIFF}), "
-          f"covered max {max(covered)} {'<' if separated else '>='} room min {min(room)} -> {verdict}")
+        print(f"suggested LIGHT_OK_MIN = {(max(covered) + min(room)) // 2 + 1} "
+              "(midpoint of covered max and room min, plus 1)")
+    print(f"H3 ldr: lamp median - covered median = {diff:g} (want > {MIN_DIFF}), "
+          f"room min - covered max = {gap} (want >= {MIN_GAP}) -> {verdict}")
     return 0 if verdict == "PASS" else 2
 
 
