@@ -192,7 +192,7 @@ Operator-fixed: PlatformIO for ESP32. Everything else is a recommendation; swap 
 | X15 | HC-SR04 Echo divider 1 kΩ (series) / 1.8 kΩ (to GND) = 3.21 V | 1 kΩ (series) / 1 kΩ + 220 Ω in series (to GND) = 2.75 V (H6, 2026-11-30; not an xlsx override) | no 1.8 kΩ on hand; 2.75 V is still under 3.3 V and BCM24 reads the echo (H6 evidence); the map, the report source (its X13) and the wiring diagram sources use the new values; the report PDF and `02_wiring.png` need a re-export |
 | X16 | KY-018 module as-is (its on-board 10 kΩ divider, AO, 3.3 V) | module − → 3V3, S → GPIO4, middle pin open, external 10 kΩ from GPIO4 to GND (H3, 2026-12-01; not an xlsx override) | our unit's on-board resistor looks open (inferred from voltages and readings, see H3 lessons), and since S↔− is the LDR, wiring by the printed labels would invert brightness; §1.2 has the hookup; the report source and wiring diagram sources still show the stock hookup and need an update |
 
-Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with an Echo divider (values changed, X15), MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLO NCNN imgsz=320 (model changed, X13), privacy crop + face redaction (a flat fill, X14) → Gemini 2.5 Flash, FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
+Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with an Echo divider (values changed, X15), MediaPipe EAR + solvePnP head pitch + 5 s calibration, IR→Hall-gated YOLO NCNN imgsz=320 (model changed, X13), privacy crop + face redaction (a flat fill, X14) → Gemini (model changed to `gemini-3.6-flash`, §1.7), FastAPI + SQLite + InfluxDB v2 + Tailwind/Chart.js dashboard, Flux `toFloat()` before `union()`.
 
 ## 3. Purchase list
 
@@ -355,7 +355,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
     - One user, bright room, on the laptop webcam and on the Pi camera. Dim light and other members are E5 and E3 cases.
 - [x] C5 Gemini verify + coach — issue #15 (done 2026-11-25)
   - deps: S2 (API key in `.env`) · files: `server/backend/app/gemini.py`
-  - do: `gemini-2.5-flash`, JSON schema `{using_phone:bool, object_seen:str}`; coach prompt from session stats JSON (drowsy count, slouch %, mean `motion_rms`, mean temp); 5 s timeout
+  - do: `gemini-3.6-flash` (md said `gemini-2.5-flash`; swapped in C5, see §1.7), JSON schema `{using_phone:bool, object_seen:str}`; coach prompt from session stats JSON (drowsy count, slouch %, mean `motion_rms`, mean temp); 5 s timeout
   - check: 10 sample crops → 10/10 parse against schema, p95 latency <5 s; coach fixture → non-empty Thai `coaching_summary`
   - evidence: `server/backend/scripts/gemini_check.py` live on `gemini-3.6-flash` (model swap, see §1.7): 10/10 synthetic crops (`tests/fixtures/crops/`, 5 phones + calculator, eraser, notebook, pencil case, ruler) parse as `desk/ai/verify` payloads, all 10 verdicts correct, latency min 1134 / p95 3186 ms; coach fixture `tests/fixtures/coach_session.json` → Thai `coaching_summary` in 1680 ms; offline `pytest tests/test_gemini.py` 11 passed (fake client)
   - API: `gemini.ai_verify(jpeg) -> AiVerify` (payload #5), `gemini.verify_phone(jpeg) -> PhoneVerdict`, `gemini.coach(stats) -> CoachSummary`; errors (no key, timeout, 429, bad JSON) raise, caller picks the fallback
