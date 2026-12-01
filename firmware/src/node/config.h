@@ -25,5 +25,6 @@ constexpr uint16_t MQTT_SOCKET_TIMEOUT_S = 2;  // TCP connect and CONNACK wait, 
 constexpr uint32_t MQTT_RETRY_MS = 2000;
 constexpr uint16_t MQTT_BUFFER_BYTES = 512;
 
-constexpr uint16_t LIGHT_OK_MIN = 1500;
+// Measured in H3 (2026-12-01) for this LDR + the external 10 kOhm to GND; redo H3 if either changes
+constexpr uint16_t LIGHT_OK_MIN = 2369;
 inline bool light_ok(uint16_t ldr_raw) { return ldr_raw >= LIGHT_OK_MIN; }
