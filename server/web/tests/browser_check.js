@@ -5,8 +5,10 @@
 //   node tests/browser_check.js --url "http://localhost:8099/?mock=1" --seconds 60 --shots 4,16,28 --out ../../tmp
 //   node tests/browser_check.js --url http://localhost:8000/ --seconds 40 --shots 8,20,35 --out ...
 //   --chrome <path>   default: Chrome or Edge in their usual Windows / macOS / Linux places
+//   --height 1000     window height (the history row needs ~1700)
+//   --steps f.json    [{"t": 6, "js": "document.querySelector('[data-window=\"24h\"]').click()"}, ...]: run at second t
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +19,8 @@ const seconds = Number(args.seconds ?? 30);
 const shots = (args.shots ?? "").split(",").filter(Boolean).map(Number);
 const out = args.out ?? ".";
 const port = Number(args.port ?? 9333);
+const height = Number(args.height ?? 1000);
+const steps = args.steps ? JSON.parse(readFileSync(args.steps, "utf8")) : [];
 const CHROMES = [
   "C:/Program Files/Google/Chrome/Application/chrome.exe",
   "C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe",
@@ -27,7 +31,7 @@ const chrome = args.chrome ?? CHROMES.find((p) => existsSync(p));
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 mkdirSync(out, { recursive: true });
 
-const proc = spawn(chrome, ["--headless=new", `--remote-debugging-port=${port}`, "--window-size=1280,1000",
+const proc = spawn(chrome, ["--headless=new", `--remote-debugging-port=${port}`, `--window-size=1280,${height}`,
   `--user-data-dir=${mkdtempSync(join(tmpdir(), "d1-chrome-"))}`, "--no-first-run", "about:blank"], { stdio: "ignore" });
 
 let target;
@@ -56,7 +60,10 @@ const READ = `(() => {
   return JSON.stringify({ conn: t("conn-status"), session: t("session-status"), pod: t("pod-status"),
     desk: t("desk-status"), frame: t("frame-age"), frameSrc: (img?.src || "").slice(0, 40),
     framesLoaded: window.focusdesk?.row?.frames ?? 0, updates: window.focusdesk?.row?.updates ?? 0,
-    greyed: document.getElementById("realtime")?.classList.contains("opacity-40"), ...cards });
+    greyed: document.getElementById("realtime")?.classList.contains("opacity-40"),
+    hist: t("history-status"), histErr: document.getElementById("history-error")?.classList.contains("hidden") === false
+      ? t("history-error-text") : "", histWin: window.focusdesk?.history?.window,
+    histCounts: window.focusdesk?.history?.view?.counts ?? null, ...cards });
 })()`;
 
 await cdp("Page.enable");
@@ -65,10 +72,16 @@ const samples = [];
 const t0 = Date.now();
 for (let s = 1; s <= seconds; s++) {
   await sleep(t0 + s * 1000 - Date.now());
+  for (const step of steps.filter((x) => x.t === s)) {
+    const done = await cdp("Runtime.evaluate", { expression: step.js, awaitPromise: true });
+    console.log(`  step t=${s}s: ${step.js.slice(0, 90)}${done.exceptionDetails ? " -> EXCEPTION" : ""}`);
+    await sleep(step.wait ?? 0);
+  }
   const r = await cdp("Runtime.evaluate", { expression: READ, returnByValue: true });
   const v = r.result?.value ? JSON.parse(r.result.value) : { error: JSON.stringify(r) };
   samples.push({ t: s, at: new Date().toISOString(), ...v });
-  console.log(`${new Date().toISOString().slice(11, 19)}Z t=${String(s).padStart(3)}s ${v.conn} | ${v.session} | ${v.pod} ${v.desk} | updates ${v.updates} | eyes ${v.eyes} | dock ${v.dock}`);
+  console.log(`${new Date().toISOString().slice(11, 19)}Z t=${String(s).padStart(3)}s ${v.conn} | ${v.session} | ${v.pod} ${v.desk} | updates ${v.updates} | eyes ${v.eyes} | dock ${v.dock}` +
+    (v.hist !== undefined ? ` || history ${v.hist}${v.histErr ? ` ERROR: ${v.histErr}` : ""} counts ${JSON.stringify(v.histCounts)}` : ""));
   if (shots.includes(s)) {
     const shot = await cdp("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
     const file = join(out, `d1_t${String(s).padStart(3, "0")}s.png`);

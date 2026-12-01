@@ -4,13 +4,16 @@
 //   http://<laptop>:8000/            live, from the backend (FastAPI serves this folder)
 //   ...?mock=1                       mock /ws/live (js/mock.js), no backend needed; also from any static server
 //   ...?mock=1&drop=20               mock backend goes down for 5 s every 20 s (offline state + reconnect)
+//   ...?mock=1&history=empty|nulls|slow|fail|failonce   mock /api/history states (D2)
+import { realApi } from "./js/api.js";
+import { HistoryRow } from "./js/history.js";
 import { LiveConnection, liveUrl } from "./js/live.js";
-import { MockServer, MockSocket, mockFrame } from "./js/mock.js";
+import { MockServer, MockSocket, mockApi, mockFrame } from "./js/mock.js";
 import { RealtimeRow } from "./js/realtime.js";
 
 const params = new URLSearchParams(location.search);
 const MOCK = params.has("mock") || params.get("source") === "mock";
-const WINDOWS = ["1h", "24h", "7d"];
+const api = MOCK ? mockApi(params) : realApi();
 
 function startLive() {
   let createSocket, frameUrl;
@@ -32,8 +35,9 @@ function startLive() {
   return { row, live, mock: MOCK };
 }
 
-async function loadHistory(window) {
-  // TODO(D2)
+function startHistory(live) {
+  return new HistoryRow(document, api, { Chart: globalThis.Chart, currentSession: () => live.row.vm?.session?.id ?? null });
 }
 
-window.focusdesk = startLive(); // also read by tests/browser_check.mjs
+const live = startLive();
+window.focusdesk = { ...live, history: startHistory(live), api }; // also read by tests/browser_check.js
