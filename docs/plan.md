@@ -196,11 +196,11 @@ Unchanged from md: camera +15° on 28 cm stand, HC-SR04 on stand top with an Ech
 
 ## 3. Purchase list
 
-| item | xlsx row | THB | blocks | FALLBACK (owned parts only) |
-|---|---|---|---|---|
-| 5 V USB brushless fan | 12 (yellow) | 60–100 | H5 live check, demo shot 2 | relay switches FAN-RAIL into any home USB gadget (USB lamp/LED stick); minimum: relay click + module LED + dashboard fan state |
-| A3 foam board | 19 (yellow) | 40 | H9 base, dock, stand | cardboard box panels + tape |
-| (dropped) KY-015 DHT11 | 10 (yellow) | — | — | never use |
+| item | xlsx row | THB | blocks | FALLBACK (owned parts only) | status (2026-12-01) |
+|---|---|---|---|---|---|
+| 5 V USB brushless fan | 12 (yellow) | 60–100 | H5 live check, demo shot 2 | relay switches FAN-RAIL into any home USB gadget (USB lamp/LED stick); minimum: relay click + module LED + dashboard fan state | in hand (H5) |
+| A3 foam board | 19 (yellow) | 40 | H9 base, dock, stand | cardboard box panels + tape | fallback chosen: cardboard |
+| (dropped) KY-015 DHT11 | 10 (yellow) | — | — | never use | dropped |
 
 Buy on day 1. Owned-parts fallback paths must stay buildable regardless.
 
@@ -210,10 +210,11 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
 
 ### Phase S — setup (day 1)
 
-- [ ] S1 Inventory confirm `[HUMAN]` — issue #1
+- [x] S1 Inventory confirm `[HUMAN]` — issue #1 (done 2026-12-01)
   - deps: none · files: none (ticking the xlsx is optional)
   - do: operator confirms in chat that every non-yellow xlsx part is physically in hand, or names the missing ones
   - check: operator's confirmation recorded here with the date. Any missing part → add to §3 with a fallback before continuing.
+  - evidence: operator confirmed in chat on 2026-12-01 that every non-yellow xlsx part is in hand
 - [x] S2 Repo skeleton (done 2026-11-25)
   - deps: none · files: tree in §1.6, `.gitignore` (`.env`, `eval/data/`, `*.pt`, `*_ncnn_model/`), `.env.example`
   - check: `git check-ignore .env` exits 0; `pio run -e i2c_scanner -e node` and `pio test -e native` pass; `python -m compileall gateway server eval tools` passes; `docker compose -f server/docker-compose.yml config` passes
@@ -222,8 +223,9 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - state: iPhone hotspot SSID `Phoovich` (172.20.10.0/28). Pi 5 = `cedt-pi`, host `pi-6733205721`, 172.20.10.2. Laptop = 172.20.10.4 (broker). DHCP can change these: recheck with `ipconfig getifaddr en0` and `ssh cedt-pi hostname -I` at the start of each session.
   - ESP32 needs 2.4 GHz: iPhone Settings → Personal Hotspot → Maximize Compatibility is ON (operator, 2026-11-25).
   - evidence: `ping -c 5 172.20.10.2` 0% loss; `ssh cedt-pi uname -m` → `aarch64`; `vcgencmd get_throttled` → `0x0`; no camera attached yet (H8)
-- [ ] S4 Buy §3 items `NEEDS-PURCHASE` `[HUMAN]` — issue #2
+- [x] S4 Buy §3 items `NEEDS-PURCHASE` `[HUMAN]` — issue #2 (done 2026-12-01)
   - check: items in hand or fallback chosen per item, recorded in this file under §3
+  - evidence: §3 status column (operator, 2026-12-01): USB fan in hand (used in H5); A3 foam board not bought, cardboard fallback chosen for H9
 
 ### Phase H — hardware (days 1–2)
 
@@ -281,7 +283,7 @@ Format: `- [ ] ID title` / deps / files / do / check (pass predicate). Tags: `NE
   - check: the camera gives 640×480 frames at ≥25 fps raw for 10 s (no inference). The plan said OpenCV; for the CSI camera that means `picamera2`, see CAM-01 in §1.2
   - evidence: `rpicam-hello --list-cameras` → `0 : imx708 [4608x2592 10-bit RGGB]`. `picamera2` video configuration 640×480 `RGB888`, `FrameRate` 30, `capture_array()` in a loop for 10 s → `640x480x3, 30.0 fps over 10 s, mean pixel 158` (a lit image, not black) PASS. `cv2.VideoCapture(0)` on the same camera → `no frames read`. `vcgencmd get_throttled` → `0x0`
   - open: the +15° tilt on the 28 cm stand comes with H9
-- [ ] H9 Desk structure `NEEDS-PURCHASE`(A3 foam) `[HUMAN]` — issue #10
+- [ ] H9 Desk structure (cardboard fallback, S4) `[HUMAN]` — issue #10
   - deps: none · files: none
   - do: base, 28 cm stand with camera +15° and HC-SR04 on top, phone dock over KY-003, chair cable route
   - check: seated user with laptop open in front → `dist_cm` <90; empty chair → >90 (with H6); face fully in frame from the seat
